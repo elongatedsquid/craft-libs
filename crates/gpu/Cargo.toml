@@ -21,10 +21,10 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 # A `[patch.crates-io]` row at the framework root points egui-wgpu at the pinned egui fork; it is not a workspace dependency.
 # Its `wgpu` re-export is the wgpu eframe draws with.
-egui-wgpu = { version = "0.37", default-features = false, optional = true }
+egui-wgpu = { version = "0.38", default-features = false, optional = true }
 log = { workspace = true, optional = true }
 # Only a `[patch.crates-io]` row at the framework root, as for ui-shell.
-eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11"], optional = true }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "x11"], optional = true }
 serde_json = { workspace = true, optional = true }
 craft-atomic = { workspace = true, optional = true }
 # Waits on wgpu in the start-up probe child, on every platform.

@@ -436,7 +436,7 @@ fn mirrored_rectangles_move_asymmetric_radii_to_opposite_corners() {
             .into_iter()
             .flat_map(|primitive| match primitive.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => mesh.vertices.into_iter().map(|vertex| vertex.pos).collect::<Vec<_>>(),
-                egui::epaint::Primitive::Callback(_) => Vec::new(),
+                egui::epaint::Primitive::Callback(_) | egui::epaint::Primitive::Clear(_) => Vec::new(),
             })
             .collect::<Vec<_>>()
     };
@@ -547,7 +547,7 @@ fn tessellated_with_options(shape: ClippedShape, options: egui::epaint::Tessella
         .into_iter()
         .filter_map(|primitive| match primitive.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(mesh.calc_bounds().intersect(primitive.clip_rect)),
-            egui::epaint::Primitive::Callback(_) => None,
+            egui::epaint::Primitive::Callback(_) | egui::epaint::Primitive::Clear(_) => None,
         })
         .collect()
 }
@@ -825,7 +825,7 @@ fn mirrored_textured_rectangles_preserve_tessellated_positions_and_uvs() {
             .into_iter()
             .flat_map(|primitive| match primitive.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => mesh.vertices.into_iter().map(|vertex| (vertex.pos, vertex.uv)).collect::<Vec<_>>(),
-                egui::epaint::Primitive::Callback(_) => Vec::new(),
+                egui::epaint::Primitive::Callback(_) | egui::epaint::Primitive::Clear(_) => Vec::new(),
             })
             .collect::<Vec<_>>()
     };
@@ -1030,7 +1030,7 @@ fn painted_text_origins_are_snapped_before_the_paint_transform() {
                         .into_iter()
                         .flat_map(|primitive| match primitive.primitive {
                             egui::epaint::Primitive::Mesh(mesh) => mesh.vertices.into_iter().map(|vertex| vertex.pos).collect::<Vec<_>>(),
-                            egui::epaint::Primitive::Callback(_) => Vec::new(),
+                            egui::epaint::Primitive::Callback(_) | egui::epaint::Primitive::Clear(_) => Vec::new(),
                         })
                         .collect::<Vec<_>>()
                 };
@@ -1069,7 +1069,7 @@ fn mirrored_text_underlines_match_egui_vertices() {
                         egui::epaint::Primitive::Mesh(mesh) => {
                             mesh.vertices.into_iter().filter(|vertex| vertex.color == FILL).map(|vertex| vertex.pos).collect::<Vec<_>>()
                         }
-                        egui::epaint::Primitive::Callback(_) => Vec::new(),
+                        egui::epaint::Primitive::Callback(_) | egui::epaint::Primitive::Clear(_) => Vec::new(),
                     })
                     .collect::<Vec<_>>()
             };

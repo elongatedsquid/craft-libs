@@ -265,12 +265,14 @@ pub(crate) fn request_repaint_of(ctx: &Context, viewport: ViewportId) {
     ctx.request_repaint_of(viewport);
 }
 
-/// The options the runtime owns at install: the interface scale is the app's `RootEnv::scale` and quit is a command
-/// (`QuitCommand`), so egui's own keyboard zoom and quit shortcuts go.
+/// The options the runtime owns at install: the interface scale is the app's `RootEnv::scale`, quit is a command
+/// (`QuitCommand`), and macOS Control-click is normalised by [`ControlClick`], so egui's own keyboard zoom, quit
+/// shortcuts and Control-click translation go.
 pub(crate) fn clear_shortcuts(ctx: &Context) {
     ctx.options_mut(|options| {
         options.zoom_with_keyboard = false;
         options.quit_shortcuts.clear();
+        options.input_options.ctrl_click_is_secondary_on_mac = false;
     });
 }
 

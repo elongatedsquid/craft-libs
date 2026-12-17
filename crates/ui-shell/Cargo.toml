@@ -33,7 +33,7 @@ craft-theme = { workspace = true }
 craft-theme-store = { workspace = true }
 craft-ui-macros = { workspace = true }
 egui = { workspace = true }
-eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"], optional = true }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"], optional = true }
 craft-host = { workspace = true }
 # `ui`: `desktop::fits`, for `embed::before_ui`'s first fit.
 craft-window = { workspace = true, features = ["ui"] }
@@ -62,7 +62,7 @@ craft-platform = { workspace = true, features = ["apple-events"] }
 
 [dev-dependencies]
 craft-ui-shell = { path = ".", features = ["suite", "app"] }
-eframe = { version = "0.37", default-features = false }
+eframe = { version = "0.38", default-features = false }
 craft-behavior = { workspace = true }
 craft-host = { workspace = true }
 craft-theme = { workspace = true }

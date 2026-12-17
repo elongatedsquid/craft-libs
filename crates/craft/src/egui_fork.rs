@@ -1,9 +1,9 @@
 //! The egui fork the library is built with, and the check that an app's lockfile uses it.
 
 /// The egui fork the library is built and tested with. Apps patch egui to exactly this.
-pub const GIT: &str = "https://github.com/storytold/egui.git";
+pub const GIT: &str = "https://github.com/elongatedsquid/egui.git";
 /// The commit of [`GIT`].
-pub const REV: &str = "600b52a40c0198f45567e3768eb359182aae7675";
+pub const REV: &str = "63b6874ecdc95b6bc79f6908b6bd78da24827e40";
 
 /// The winit fork that egui-winit at [`REV`] is built with. Apps patch winit to exactly this.
 pub const WINIT_GIT: &str = "https://github.com/storytold/winit.git";
