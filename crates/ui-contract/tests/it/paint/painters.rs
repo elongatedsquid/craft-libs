@@ -226,7 +226,7 @@ fn a_kept_mesh_paints_its_shapes_and_is_tessellated_again_only_for_a_new_key_or_
         let primitives = frames.ctx.tessellate(clipped.collect(), frames.ctx.pixels_per_point());
         let positions = primitives.into_iter().flat_map(|primitive| match primitive.primitive {
             Primitive::Mesh(mesh) => mesh.vertices.into_iter().map(|vertex| (vertex.pos, vertex.color)).collect(),
-            Primitive::Callback(_) => Vec::new(),
+            Primitive::Callback(_) | Primitive::Clear(_) => Vec::new(),
         });
         positions.collect::<Vec<_>>()
     };

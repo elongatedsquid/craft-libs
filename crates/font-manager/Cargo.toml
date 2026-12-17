@@ -43,7 +43,7 @@ craft-i18n = { workspace = true }
 craft-font-store = { workspace = true, features = ["bundled-index"] }
 egui = { workspace = true, optional = true }
 # The story's installed faces.
-epaint_default_fonts = { version = "0.37", optional = true }
+epaint_default_fonts = { version = "0.38", optional = true }
 # A host that wants installed fonts for characters its interface faces lack (language names in
 # their own scripts in the language filter) enables craft-ui's `system_fonts` itself.
 craft-ui = { workspace = true, optional = true }

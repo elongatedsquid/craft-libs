@@ -12,7 +12,7 @@ description = "Pure UI behaviours for craft-ui: press lifecycle, drags, navigati
 workspace = true
 
 [dependencies]
-emath = { version = "0.37", default-features = false }
+emath = { version = "0.38", default-features = false }
 kurbo = { workspace = true }
 # `Intent` carries AccessKit actions; the one data crate beyond layer 0 and emath.
 accesskit = "0.25"

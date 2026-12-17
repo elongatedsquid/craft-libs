@@ -46,7 +46,7 @@ impl RasterSource for Grey {
     }
 
     fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-        out.pixels.fill(PICTURE);
+        out.pixels_mut().fill(PICTURE);
     }
 }
 

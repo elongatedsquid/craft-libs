@@ -532,6 +532,7 @@ fn egui_draws(shape: &Shape, transform: TSTransform, clip: Rect, pixels_per_poin
             && match primitive.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => !mesh.is_empty() && mesh.calc_bounds().intersects(primitive.clip_rect),
                 egui::epaint::Primitive::Callback(_) => true,
+                egui::epaint::Primitive::Clear(rect) => rect.is_positive() && rect.intersects(primitive.clip_rect),
             }
     })
 }

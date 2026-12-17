@@ -35,4 +35,4 @@ esign = ["dep:craft-cloud", "dep:craft-esign"]
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-egui_kittest = { version = "0.37", features = ["wgpu"] }
+egui_kittest = { version = "0.38", features = ["wgpu"] }
