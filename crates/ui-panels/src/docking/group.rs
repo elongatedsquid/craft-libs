@@ -1000,9 +1000,33 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
     fn paint_over(&mut self, ui: &mut PaintUi<'_>, cx: &Cx<'_, Self>) {
         if self.header_grip_marks
             && let Some(grip) = cx.part_if_declared(GRIP)
-            && grip.rect.width() >= 20.0
         {
-            cx.style.grip_marks.paint_in(ui, grip.rect);
+            let header = self.centered_header_height.unwrap_or(cx.style.header);
+            let strip = Rect::from_min_size(cx.rect.min, Vec2::new(cx.rect.width(), header));
+            let empty = if cx.flow.is_rtl() {
+                let mut right = strip.right();
+                if let Some(min_left) = self.reported.tabs.iter().map(|(_, r, _)| r.left()).reduce(f32::min) {
+                    right = right.min(min_left);
+                }
+                if let Some((ov, _)) = self.reported.overflow {
+                    right = right.min(ov.left());
+                }
+                let left = cx.part_if_declared(CHEVRON).map_or(grip.rect.left(), |chev| chev.rect.right());
+                Rect::from_min_max(Pos2::new(left, strip.top()), Pos2::new(right, strip.bottom()))
+            } else {
+                let mut left = strip.left();
+                if let Some(max_right) = self.reported.tabs.iter().map(|(_, r, _)| r.right()).reduce(f32::max) {
+                    left = left.max(max_right);
+                }
+                if let Some((ov, _)) = self.reported.overflow {
+                    left = left.max(ov.right());
+                }
+                let right = cx.part_if_declared(CHEVRON).map_or(grip.rect.right(), |chev| chev.rect.left());
+                Rect::from_min_max(Pos2::new(left, strip.top()), Pos2::new(right, strip.bottom()))
+            };
+            if empty.width() >= 24.0 {
+                cx.style.grip_marks.paint_in(ui, empty);
+            }
         }
         if cx.part_if_declared(FLOAT).is_some() {
             ui.face(FLOAT, Self::float_face(cx.words::<DockWords>().float_panel.clone()));
