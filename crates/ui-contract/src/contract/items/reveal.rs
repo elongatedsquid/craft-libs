@@ -115,7 +115,8 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
                 let rect = layout.rect(row, ScrollPos::default());
                 let mut cells = Vec::new();
                 layout.cells(row, ScrollPos::default(), &mut cells);
-                let odd = striped && self.stripe_run(None, row).is_multiple_of(2) && !self.source.is_section(row);
+                let stripe_start = view_env.get::<crate::contract::StripeStart>();
+                let odd = striped && stripe_start.is_striped(self.stripe_run(None, row)) && !self.source.is_section(row);
                 let (state, flags) = self.known_row(row, known, odd);
                 let measure = RowMeasure { at: row, rect, cells, state, flags, tree };
                 let (size, fits) = crate::contract::steps::measuring(&ctx, || {

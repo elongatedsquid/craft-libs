@@ -360,7 +360,7 @@ impl<'s, 'r, C: Collection> ItemsHooks<'s, 'r, C> {
                 let odd = striped && {
                     let run = self.stripe_run(stripe, at);
                     stripe = Some((at, run));
-                    run.is_multiple_of(2) && !self.source.is_section(at)
+                    env.get::<crate::contract::StripeStart>().is_striped(run) && !self.source.is_section(at)
                 };
                 let (state, flags) = self.known_row(at, &known, odd);
                 let mut cells = Vec::new();

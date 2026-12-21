@@ -37,6 +37,28 @@ pub enum DragScope {
     Grabbed,
 }
 
+/// Which row of a striped list or table starts the alternating stripe (`RootEnv::values`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, crate::runtime::env::EnvValue, crate::contract::MemoProps)]
+#[env(style)]
+#[non_exhaustive]
+pub enum StripeStart {
+    /// Stripes every second row starting from the second row (`run % 2 == 0`).
+    #[default]
+    Second,
+    /// Stripes every second row starting from the first row (`run % 2 == 1`), so the first row contrasts with the header.
+    First,
+}
+
+impl StripeStart {
+    /// Whether the 1-based row `run` since the last section is striped.
+    pub const fn is_striped(self, run: usize) -> bool {
+        match self {
+            StripeStart::Second => run.is_multiple_of(2),
+            StripeStart::First => !run.is_multiple_of(2),
+        }
+    }
+}
+
 /// What a collection lets the user select.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, crate::contract::MemoProps)]
 #[non_exhaustive]

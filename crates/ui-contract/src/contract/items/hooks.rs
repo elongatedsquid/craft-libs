@@ -654,7 +654,7 @@ impl<C: Collection> ShapeHooks<C> for ItemsHooks<'_, '_, C> {
                 let odd = striped && {
                     let run = self.stripe_run(stripe, at);
                     stripe = Some((at, run));
-                    run.is_multiple_of(2) && !self.source.is_section(at)
+                    base_env.get::<crate::contract::StripeStart>().is_striped(run) && !self.source.is_section(at)
                 };
                 let (known_state, mut flags) = self.known_row(at, &known, odd);
                 // A row step 5 measured whose measured state this pass's input changed since is measured again.
