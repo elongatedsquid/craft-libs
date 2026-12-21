@@ -259,9 +259,21 @@ pub(crate) fn scroll_bar_look(tokens: &UiTokens, rest: super::ScrollBarRest) -> 
 /// timeline's zoom bar) lies on the same tinted track as a scroll area's bar, so the app's bars share one track.
 pub(crate) fn scroll_bar_look_at(tokens: &UiTokens, kind: ScrollBarKind, rest: super::ScrollBarRest, size: super::ScrollBarSize) -> ScrollBarLook {
     let mut look = scroll_bar_look_of(tokens, kind);
-    if (kind, size) == (ScrollBarKind::Docked, super::ScrollBarSize::Slim) {
-        let thickness = (tokens.size.icon.sm + tokens.size.icon.md) / 2.0;
-        look = ScrollBarLook { thickness, thumb_width: Stateful::new(thickness), ..look };
+    match (kind, size) {
+        (ScrollBarKind::Docked, super::ScrollBarSize::Slim) => {
+            let thickness = (tokens.size.icon.sm + tokens.size.icon.md) / 2.0;
+            look = ScrollBarLook { thickness, thumb_width: Stateful::new(thickness), ..look };
+        }
+        (ScrollBarKind::Docked, super::ScrollBarSize::Thin) => {
+            let thickness = tokens.size.handle.sm;
+            let rest_w = (thickness - 2.0).max(4.0);
+            look = ScrollBarLook {
+                thickness,
+                thumb_width: Stateful::new(rest_w).off(craft_theme::States::new(rest_w, thickness, thickness, rest_w)),
+                ..look
+            };
+        }
+        _ => {}
     }
     match (kind, rest) {
         (ScrollBarKind::Docked, super::ScrollBarRest::Solid) => ScrollBarLook { track: solid_track(tokens), ..look },

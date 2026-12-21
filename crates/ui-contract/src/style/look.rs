@@ -585,6 +585,8 @@ pub enum ScrollBarSize {
     Standard,
     /// Between a small and a standard icon: FilmCraft's.
     Slim,
+    /// A compact desktop lane (`size.handle.sm`, ~8 px) with a thin thumb that expands on hover.
+    Thin,
 }
 
 /// A value track: a groove with the part a value fills over it, and the marks and ticks along it. A slider, a
