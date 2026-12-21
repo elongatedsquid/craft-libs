@@ -656,6 +656,9 @@ pub struct TabStrip<'a, K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + '
     /// The look of a panel strip's tabs ([`TabKind::Panel`]).
     #[prop]
     panel_look: super::PanelTabLook,
+    /// Whether this strip belongs to the currently focused dock pane.
+    #[prop]
+    focused_strip: bool,
     /// The room after each label in a strip of text tabs ([`TabKind::Text`]).
     #[prop]
     spacing: super::TabSpacing,
@@ -750,6 +753,7 @@ impl<'a, K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + 'static> TabStri
             kind: TabKind::Document,
             large: false,
             panel_look: super::PanelTabLook::Plain,
+            focused_strip: true,
             spacing: super::TabSpacing::Standard,
             width: super::TabWidth::Natural,
             align: TabAlign::Start,
@@ -1407,7 +1411,7 @@ impl<K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + 'static> Collection 
 
     /// Every tab takes the strip's kind, panel look and size.
     fn dress<'r>(&self, tab: Self::Item<'r>, _: &RowState) -> Self::Item<'r> {
-        let tab = tab.kind(self.kind).panel_look(self.panel_look).spacing(self.spacing).width(self.width);
+        let tab = tab.kind(self.kind).panel_look(self.panel_look).focused_strip(self.focused_strip).spacing(self.spacing).width(self.width);
         if self.large { tab.large() } else { tab }
     }
 

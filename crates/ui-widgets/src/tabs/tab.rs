@@ -218,6 +218,8 @@ pub struct TabStyle {
     /// The bar along the selected tab's top edge: the accent in high contrast and on a document tab in
     /// [`DocumentTabLook::Semibold`](super::DocumentTabLook::Semibold), none otherwise and on text tabs.
     indicator: Option<StyleColor>,
+    /// Muted indicator bar for [`PanelTabLook::Divided`] when the tab's strip is not the focused dock pane.
+    indicator_muted: Option<StyleColor>,
     /// A divider at the tab's trailing edge.
     divider: bool,
     /// Divided panel tab look (`PanelTabLook::Divided`): full-height start+end walls on the selected tab and
@@ -371,6 +373,10 @@ pub struct Tab<'a> {
     /// The marker dot after the last text: the tab's content has something to show.
     #[prop]
     marked: bool,
+    /// Whether this tab belongs to the focused pane strip (bright accent indicator vs muted border indicator on
+    /// [`PanelTabLook::Divided`]).
+    #[prop]
+    focused_strip: bool,
     /// The tab's place in its set when it is shown alone; inside a strip the item step gives it.
     #[prop]
     position: Option<SetPosition>,
@@ -402,6 +408,7 @@ impl<'a> Tab<'a> {
             close_label: None,
             close_before_title: false,
             marked: false,
+            focused_strip: true,
             position: None,
             event: None,
         }
@@ -722,6 +729,7 @@ impl Component for Tab<'_> {
             icon: IconLook::new(sizes.icon, label_ink),
             underline: c(if accent_text { colors.accent.indicator } else { colors.text.normal }),
             indicator: (!text_only && (strong || divided_panel || cx.contrast() == Contrast::High)).then(|| c(colors.accent.indicator)),
+            indicator_muted: divided_panel.then(|| c(colors.line.button_edge)),
             divider: (key.kind.trailing_divider() || divided_panel) && !bare_underlined,
             divided_panel,
             pill,
@@ -910,7 +918,8 @@ impl Component for Tab<'_> {
             let band = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), pill.height.min(rect.height())));
             draw.fill(&PaintShape::Rect(band, pill.radius), cx.resolve(&pill.fill));
         }
-        if let (Some(color), true) = (style.indicator, selected) {
+        let indicator = if self.focused_strip { style.indicator } else { style.indicator_muted.or(style.indicator) };
+        if let (Some(color), true) = (indicator, selected) {
             let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), sizes.indicator.min(rect.height())));
             draw.fill(&PaintShape::Rect(bar, egui::CornerRadius::ZERO), color);
         }

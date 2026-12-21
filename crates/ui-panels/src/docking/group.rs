@@ -506,6 +506,9 @@ pub struct DockGroup<'a, P: Clone + Hash + Send + Sync + 'static> {
     /// Paints the four-sided `SurfaceKind::Frame` around the group (`DockConfig::group_frames`).
     #[prop]
     framed: bool,
+    /// Whether this group is the currently focused dock pane (bright vs muted active tab strip indicator).
+    #[prop]
+    focused_strip: bool,
     /// The size of the panel menu button's glyph (`DockConfig::panel_menu_glyphs`).
     #[prop]
     panel_menu_glyphs: GlyphRole,
@@ -585,6 +588,7 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
             collapse_button: None,
             header_grip_marks: false,
             framed: true,
+            focused_strip: true,
             panel_menu_glyphs: GlyphRole::Control,
             command_states: Vec::new(),
             extra: None,
@@ -1364,6 +1368,7 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
                     closable: self.closable,
                     wheel_selects: self.wheel_selects_tabs,
                     look: self.tab_look,
+                    focused_strip: self.focused_strip,
                     take_focus: self.take_focus,
                     dock: self.dock,
                     sent: Outbox::new(&mut sent),
@@ -1541,6 +1546,7 @@ struct TabRow<'a, P> {
     closable: bool,
     wheel_selects: bool,
     look: PanelTabLook,
+    focused_strip: bool,
     /// The strip takes key focus in this pass (`DockGroup::take_focus`): in the key, so the row runs and the strip
     /// takes it while it runs.
     take_focus: bool,
@@ -1673,6 +1679,7 @@ fn tab_row<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static>(row: &mu
     // A press on a panel tab leaves key focus where it is, as in Photoshop: the document's keys keep working.
     let mut strip = panel_strip(name, row.look)
         .id(row.id.with("tab strip"))
+        .focused_strip(row.focused_strip)
         .keeps_focus()
         .shown(shown_tab(panels, active))
         .tear_off()

@@ -2260,6 +2260,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 .panel_menu_glyphs(scene.config.panel_menu_glyphs)
                 .tab_look(scene.config.tab_look)
                 .framed(scene.config.group_frames)
+                .focused_strip(scene.current_panel.is_none_or(|p| p == &members[at]))
                 .command_states(states.clone());
             if *menu {
                 group = group.menu(move || panel_menu_rows(scene, &mut **panels.borrow_mut(), words, shown).0);
@@ -2788,7 +2789,11 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         scene.auto_collapse.key(&mut key);
         key.feed_hash(scene.config);
         scene.focus.map(PanelKey::of).key(&mut key);
-        scene.current_panel.filter(|_| scene.config.current_outline).map(PanelKey::of).key(&mut key);
+        scene
+            .current_panel
+            .filter(|_| scene.config.current_outline || scene.config.tab_look == craft_ui_panels::tabs::PanelTabLook::Divided)
+            .map(PanelKey::of)
+            .key(&mut key);
         scene.rail_footer.map(PanelKey::of).key(&mut key);
         open.map(PanelKey::of).key(&mut key);
         key
