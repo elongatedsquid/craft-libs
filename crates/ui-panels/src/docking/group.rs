@@ -1036,7 +1036,10 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
                 Rect::from_min_max(Pos2::new(left, strip.top()), Pos2::new(grip.rect.right(), strip.bottom()))
             };
             if empty.width() >= 24.0 {
-                cx.style.grip_marks.paint_in_state(ui, empty, grip.hovered, grip.press.captured);
+                let in_empty = cx.core.ctx.input(|i| i.pointer.hover_pos()).is_some_and(|pos| empty.contains(pos));
+                let hovered = grip.hovered || (in_empty && cx.response.contains_pointer());
+                let dragged = grip.press.captured || (hovered && cx.core.ctx.input(|i| i.pointer.primary_down()));
+                cx.style.grip_marks.paint_in_state(ui, empty, hovered, dragged);
             }
         }
         if cx.part_if_declared(FLOAT).is_some() {
