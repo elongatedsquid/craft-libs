@@ -81,27 +81,46 @@ const GRIP_TICK_GAP: f32 = 1.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct GripMarks {
     ink: StyleColor,
+    ink_hover: StyleColor,
+    ink_drag: StyleColor,
     look: DockGripMarks,
 }
 
 impl GripMarks {
     /// The marks in the tokens and environment of `cx`.
     pub(super) fn style(cx: &StyleCx<'_>) -> Self {
-        GripMarks { ink: cx.color(cx.tokens.color.line.grip), look: cx.env::<DockGripMarks>() }
+        GripMarks {
+            ink: cx.color(cx.tokens.color.line.grip),
+            ink_hover: cx.color(cx.tokens.color.text.muted),
+            ink_drag: cx.color(cx.tokens.color.text.normal),
+            look: cx.env::<DockGripMarks>(),
+        }
     }
 
     /// Paints the row in the grip strip `strip`: centred across it, and [`GRIP_ABOVE`] below its middle, so the strip
     /// keeps that much more room above the marks than below them.
     pub(super) fn paint_in(&self, ui: &PaintUi<'_>, strip: Rect) {
-        self.paint(ui, strip.center() + Vec2::new(0.0, GRIP_ABOVE / 2.0));
+        self.paint_colored(ui, strip.center() + Vec2::new(0.0, GRIP_ABOVE / 2.0), self.ink);
+    }
+
+    /// Paints the row in `strip`, brightening its ink when the grip is hovered (`text.muted`) or dragged (`text.normal`).
+    pub(super) fn paint_in_state(&self, ui: &PaintUi<'_>, strip: Rect, hovered: bool, dragged: bool) {
+        let ink = if dragged {
+            self.ink_drag
+        } else if hovered {
+            self.ink_hover
+        } else {
+            self.ink
+        };
+        self.paint_colored(ui, strip.center() + Vec2::new(0.0, GRIP_ABOVE / 2.0), ink);
     }
 
     /// Paints the row centred on `centre`.
-    fn paint(&self, ui: &PaintUi<'_>, centre: Pos2) {
+    fn paint_colored(&self, ui: &PaintUi<'_>, centre: Pos2, ink: StyleColor) {
         if self.look == DockGripMarks::Hidden {
             return;
         }
-        let look = RuleLook { color: self.ink.egui(), width: RuleWidth::Points(GRIP_TICK_WIDTH) };
+        let look = RuleLook { color: ink.egui(), width: RuleWidth::Points(GRIP_TICK_WIDTH) };
         ui.draw().grip_ticks(&look, centre, GRIP_TICK_COUNT, GRIP_TICK_GAP, GRIP_TICK_LENGTH);
     }
 }
@@ -1017,7 +1036,7 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
                 Rect::from_min_max(Pos2::new(left, strip.top()), Pos2::new(grip.rect.right(), strip.bottom()))
             };
             if empty.width() >= 24.0 {
-                cx.style.grip_marks.paint_in(ui, empty);
+                cx.style.grip_marks.paint_in_state(ui, empty, grip.hovered, grip.press.captured);
             }
         }
         if cx.part_if_declared(FLOAT).is_some() {
