@@ -2731,13 +2731,13 @@ fn divided_panel_tabs_paint_dividers_and_a_top_indicator_on_the_shown_tab() {
                 stroke.color != egui::Color32::TRANSPARENT
                     && (points[0].x - rect.right()).abs() <= 1.5
                     && (points[1].x - rect.right()).abs() <= 1.5
-                    && (points[1].y - points[0].y).abs() >= rect.height() - 2.0
+                    && (points[1].y - points[0].y).abs() >= rect.height() - 10.0
             }
             egui::Shape::Rect(r) => {
                 r.fill != egui::Color32::TRANSPARENT
                     && (r.rect.right() - rect.right()).abs() <= 1.5
                     && r.rect.width() <= 2.0
-                    && r.rect.height() >= rect.height() - 2.0
+                    && r.rect.height() >= rect.height() - 10.0
             }
             _ => false,
         })

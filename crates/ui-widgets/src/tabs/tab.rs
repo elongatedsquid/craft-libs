@@ -207,6 +207,9 @@ pub struct TabStyle {
     indicator: Option<StyleColor>,
     /// A divider at the tab's trailing edge.
     divider: bool,
+    /// Divided panel tab look (`PanelTabLook::Divided`): full-height start+end walls on the selected tab and
+    /// vertically inset trailing divider on inactive tabs.
+    divided_panel: bool,
     /// The pill a panel tab in [`PanelTabLook::Pill`] or [`PanelTabLook::PillCaption`] shows under its label in place
     /// of the surface.
     pill: Option<Pill>,
@@ -701,6 +704,7 @@ impl Component for Tab<'_> {
             underline: c(if accent_text { colors.accent.indicator } else { colors.text.normal }),
             indicator: (!text_only && (strong || divided_panel || cx.contrast() == Contrast::High)).then(|| c(colors.accent.indicator)),
             divider: (key.kind.trailing_divider() || divided_panel) && !bare_underlined,
+            divided_panel,
             pill,
             close_side: close_side(cx.os, cx.direction.is_rtl()),
             close_glyph: (cx.env::<TabCloseLook>() == TabCloseLook::Glyph).then(|| CloseGlyph {
@@ -861,7 +865,17 @@ impl Component for Tab<'_> {
         let shown = self.shown_label(style, cx.resolved.label);
         let tolerance = measure_tolerance(cx.response.ctx.pixels_per_point());
         let placed = self.place(style, cx.content_rect, cx.flow.is_rtl(), &shown, tolerance, |run| draw.layout(run, f32::INFINITY).size().x);
-        if style.divider {
+        if style.divided_panel {
+            let rtl = cx.flow.is_rtl();
+            if selected {
+                draw.edge_rule(RuleKind::Divider, rect, RectSide::start(rtl));
+                draw.edge_rule(RuleKind::Divider, rect, RectSide::end(rtl));
+            } else {
+                let inset_y = 4.0_f32.min((rect.height() - 2.0).max(0.0) * 0.5);
+                let inset = Rect::from_min_max(Pos2::new(rect.left(), rect.top() + inset_y), Pos2::new(rect.right(), rect.bottom() - inset_y));
+                draw.edge_rule(RuleKind::Divider, inset, RectSide::end(rtl));
+            }
+        } else if style.divider {
             draw.edge_rule(RuleKind::Divider, rect, RectSide::end(cx.flow.is_rtl()));
         }
         if let Some(pill) = &style.pill {

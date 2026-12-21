@@ -1016,6 +1016,28 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
         if let Some(panel) = self.centered_close().filter(|_| cx.part_if_declared(CLOSE).is_some()) {
             ui.face(CLOSE, Self::close_face(panel, &cx.words::<DockWords>()));
         }
+        if self.tab_look == PanelTabLook::Divided && !self.minimized {
+            let header = self.centered_header_height.unwrap_or(cx.style.header);
+            let strip = Rect::from_min_size(cx.rect.min, Vec2::new(cx.rect.width(), header));
+            let shown_key = shown_tab(self.panels.as_slice(), self.active);
+            let active_rect = self.reported.tabs.iter().find(|(key, _, _)| *key == shown_key).map(|(_, rect, _)| *rect);
+            let draw = ui.draw();
+            match active_rect {
+                Some(active) => {
+                    if active.left() > strip.left() {
+                        let left = Rect::from_min_max(strip.left_top(), Pos2::new(active.left(), strip.bottom()));
+                        draw.edge_rule(crate::style::RuleKind::Divider, left, crate::primitives::RectSide::Bottom);
+                    }
+                    if active.right() < strip.right() {
+                        let right = Rect::from_min_max(Pos2::new(active.right(), strip.top()), strip.right_bottom());
+                        draw.edge_rule(crate::style::RuleKind::Divider, right, crate::primitives::RectSide::Bottom);
+                    }
+                }
+                None => {
+                    draw.edge_rule(crate::style::RuleKind::Divider, strip, crate::primitives::RectSide::Bottom);
+                }
+            }
+        }
         ui.draw().surface(cx.rect, SurfaceKind::Frame, Corners::None);
         if self.current && !self.minimized {
             let header = self.centered_header_height.unwrap_or(cx.style.header);
