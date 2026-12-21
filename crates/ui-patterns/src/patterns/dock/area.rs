@@ -2259,6 +2259,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 .panel_menu_icon(scene.config.panel_menu_icon.clone())
                 .panel_menu_glyphs(scene.config.panel_menu_glyphs)
                 .tab_look(scene.config.tab_look)
+                .framed(scene.config.group_frames)
                 .command_states(states.clone());
             if *menu {
                 group = group.menu(move || panel_menu_rows(scene, &mut **panels.borrow_mut(), words, shown).0);
@@ -3259,6 +3260,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                     .mode(mode)
                     .tab_look(scene.config.tab_look)
                     .framed(scene.config.flush_docks && !in_window)
+                    .edge_only(!scene.config.group_frames)
                     .pointer_keeps_focus(scene.config.flyout_pointer_keeps_focus)
                     .icon_menu(&icon_rows);
                 let shown = if scene.config.tab_context_menu && !in_window { shown.icon_menu_after(&icon_after) } else { shown };
@@ -3365,7 +3367,8 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                     .arrow(arrow)
                     .within(within)
                     .auto_collapse(scene.auto_collapse)
-                    .tab_look(scene.config.tab_look);
+                    .tab_look(scene.config.tab_look)
+                    .framed(scene.config.group_frames);
                 let shown = match card {
                     Some(place) => shown.card(place),
                     None => shown,

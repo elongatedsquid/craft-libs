@@ -236,6 +236,10 @@ pub struct DockColumn<'a, P: Value + Hash + 'static> {
     /// lies on the surface the groups' tab strips do.
     #[prop]
     tab_look: PanelTabLook,
+    /// Paints a four-sided `SurfaceKind::Frame` when `true`, or only the inner-edge rule when `false`
+    /// (`DockConfig::group_frames`).
+    #[prop]
+    framed: bool,
     /// The plan `parts` laid out this pass, which update, paint and access read.
     laid: Option<Plan>,
     resized: Vec<(P, f32)>,
@@ -263,6 +267,7 @@ impl<'a, P: Value + Hash + Debug + 'static> DockColumn<'a, P> {
             saved_height_floors: false,
             source_key: None,
             tab_look: PanelTabLook::Plain,
+            framed: true,
             laid: None,
             resized: Vec::new(),
             width: None,
@@ -641,7 +646,15 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
         }
         // A card has no frame.
         if self.card.is_none() {
-            ui.draw().surface(cx.rect, SurfaceKind::Frame, Corners::None);
+            if self.framed {
+                ui.draw().surface(cx.rect, SurfaceKind::Frame, Corners::None);
+            } else {
+                let side = match self.edge {
+                    DockEdge::End => crate::primitives::RectSide::start(cx.flow.is_rtl()),
+                    _ => crate::primitives::RectSide::end(cx.flow.is_rtl()),
+                };
+                ui.draw().edge_rule(crate::style::RuleKind::Edge, cx.rect, side);
+            }
         }
         for pair in plan.open.windows(2) {
             ui.face(DIVIDER.at(pair[0] as u64), Splitter::new(Axis::Y));

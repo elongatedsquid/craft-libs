@@ -178,6 +178,10 @@ pub struct DockConfig {
     pub tab_icons: bool,
     /// Paints grip tick marks inside each dock group's header drag band.
     pub header_grip_marks: bool,
+    /// Paints a four-sided `SurfaceKind::Frame` border around each docked group and column. When `false`, adjacent
+    /// split panes are separated only by the single splitter line (`size.pane.gap`) and docked columns paint only
+    /// their inner-edge rule, eliminating doubled/tripled borders where panes meet a splitter.
+    pub group_frames: bool,
 }
 
 /// Where a group's panel menu lists the dock's rows (Close, Float, Move, Maximize) against the host's own rows.
@@ -230,6 +234,7 @@ impl Default for DockConfig {
             inline_column_collapse: false,
             tab_icons: false,
             header_grip_marks: false,
+            group_frames: true,
         }
     }
 }
@@ -407,6 +412,13 @@ impl DockConfig {
     #[must_use]
     pub fn flush_docks(mut self, on: bool) -> Self {
         self.flush_docks = on;
+        self
+    }
+
+    /// Four-sided group and column frames on or off ([`group_frames`](Self::group_frames)).
+    #[must_use]
+    pub fn group_frames(mut self, on: bool) -> Self {
+        self.group_frames = on;
         self
     }
 

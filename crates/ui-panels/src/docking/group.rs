@@ -503,6 +503,9 @@ pub struct DockGroup<'a, P: Clone + Hash + Send + Sync + 'static> {
     /// Paints grip tick marks inside the header drag band (`DockConfig::header_grip_marks`).
     #[prop(flag)]
     header_grip_marks: bool,
+    /// Paints the four-sided `SurfaceKind::Frame` around the group (`DockConfig::group_frames`).
+    #[prop]
+    framed: bool,
     /// The size of the panel menu button's glyph (`DockConfig::panel_menu_glyphs`).
     #[prop]
     panel_menu_glyphs: GlyphRole,
@@ -581,6 +584,7 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
             float_button: false,
             collapse_button: None,
             header_grip_marks: false,
+            framed: true,
             panel_menu_glyphs: GlyphRole::Control,
             command_states: Vec::new(),
             extra: None,
@@ -1043,7 +1047,9 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
                 }
             }
         }
-        ui.draw().surface(cx.rect, SurfaceKind::Frame, Corners::None);
+        if self.framed {
+            ui.draw().surface(cx.rect, SurfaceKind::Frame, Corners::None);
+        }
         if self.current && !self.minimized {
             let header = self.centered_header_height.unwrap_or(cx.style.header);
             let body = Rect::from_min_max(Pos2::new(cx.rect.left(), cx.rect.top() + header), cx.rect.max);

@@ -310,6 +310,10 @@ pub struct IconicColumn<'a, P: Value + Hash + 'static> {
     /// columns do ([`Flyout::docked`], [`DockConfig::flush_docks`](super::DockConfig::flush_docks)).
     #[prop]
     framed: bool,
+    /// When `framed` is on, paints only the inner-edge rule instead of a four-sided `SurfaceKind::Frame`
+    /// (`!DockConfig::group_frames`).
+    #[prop]
+    edge_only: bool,
     /// Whether a pointer that opens a flyout leaves the key focus where it was, on the icon, instead of moving it to the
     /// flyout's first control ([`Flyout::pointer_keeps_focus`]). Off by default.
     #[prop(must_use)]
@@ -406,6 +410,7 @@ impl<'a, P: Value + Hash + Debug + 'static> IconicColumn<'a, P> {
             tab_look: PanelTabLook::Plain,
             active_look: None,
             framed: false,
+            edge_only: false,
             pointer_keeps_focus: false,
             open,
             view: None,
@@ -901,7 +906,15 @@ impl<P: Value + Hash + Debug + 'static> Component for IconicColumn<'_, P> {
             }
         }
         if self.framed {
-            ui.draw().surface(cx.rect, SurfaceKind::Frame, Corners::None);
+            if self.edge_only {
+                let side = match self.edge {
+                    DockEdge::End => crate::primitives::RectSide::start(cx.flow.is_rtl()),
+                    _ => crate::primitives::RectSide::end(cx.flow.is_rtl()),
+                };
+                ui.draw().edge_rule(crate::style::RuleKind::Edge, cx.rect, side);
+            } else {
+                ui.draw().surface(cx.rect, SurfaceKind::Frame, Corners::None);
+            }
         }
         // The edge's line lies on the column's inner edge; its handle stays inside the column. A floating window's
         // edges are the window's.
