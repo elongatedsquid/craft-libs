@@ -16,9 +16,11 @@ use crate::contract::{
     Props as _, Role, SetPosition, Sizing, Styled as _, TooltipSpec, WordSetCx as _,
 };
 use crate::menu::Menu;
-use crate::primitives::{IconSpec, PaintShape};
+use crate::primitives::{IconSpec, PaintShape, StrokePlace, StrokeWidth};
 use crate::runtime::env::Label;
-use crate::style::{ComponentStyle, Flags, FocusLook, Hue, IconLook, StyleCx, SurfaceKind, SurfaceLook, TextLook, TypeRole, UiTokens};
+use crate::style::{
+    ComponentStyle, Flags, FocusLook, Hue, IconLook, StyleColor, StyleCx, SurfaceKind, SurfaceLook, TextLook, TypeRole, UiTokens,
+};
 use craft_behavior::{Flow, IconId, Metrics, NavShape, PartKey, PartRef, Proposal, Roving, Sense, Value};
 use craft_theme::{Rgba, Stateful, States};
 use egui::{Rect, Vec2, pos2, vec2};
@@ -26,6 +28,26 @@ use egui::{Rect, Vec2, pos2, vec2};
 const SEGMENT: PartKey = PartKey::new("segment");
 /// The one button a folded strip shows.
 const FOLD: PartKey = PartKey::new("fold");
+
+/// How a [`Segmented`] control frames its segments. An app sets it once at its root (`RootEnv::values`);
+/// the default is [`SegmentedLook::Open`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, crate::runtime::env::EnvValue, crate::contract::MemoProps)]
+#[env(style)]
+#[non_exhaustive]
+pub enum SegmentedLook {
+    /// Floating segments separated by `space.gap.item` with no outer track border.
+    #[default]
+    Open,
+    /// Adjacent segments enclosed inside one shared rounded `line.control_edge` track border.
+    Framed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TrackLook {
+    fill: StyleColor,
+    edge: StyleColor,
+    radius: egui::CornerRadius,
+}
 
 /// The style of a segmented row.
 #[derive(Clone, Debug, PartialEq, ComponentStyle)]
@@ -44,6 +66,8 @@ pub struct SegmentedStyle {
     glyph: f32,
     /// The dot on the folded strip's icon button while a value is picked.
     marker: MarkerStyle,
+    /// Optional shared rounded track drawn behind and around the segments ([`SegmentedLook::Framed`]).
+    track: Option<TrackLook>,
 }
 
 /// A row of segments over one value. A `Mixed` binding picks none.
@@ -264,14 +288,20 @@ impl<T: Value + 'static> Component for Segmented<'_, T> {
 
     fn style(cx: &StyleCx<'_>, _: SegmentedStyleKey<T>) -> SegmentedStyle {
         let control = cx.control();
+        let framed = cx.env::<SegmentedLook>() == SegmentedLook::Framed;
         SegmentedStyle {
             metrics: Metrics::new().min_size(Vec2::new(0.0, control.height)),
             focus: cx.focus_look(),
-            gap: cx.tokens.space.gap.item,
-            icon_gap: cx.tokens.space.gap.tight,
+            gap: if framed { 0.0 } else { cx.tokens.space.gap.item },
+            icon_gap: if framed { 0.0 } else { cx.tokens.space.gap.tight },
             height: control.height,
             glyph: cx.segment_control().icon,
             marker: MarkerStyle::of(cx),
+            track: framed.then(|| TrackLook {
+                fill: cx.color(cx.tokens.color.surface.control),
+                edge: cx.color(cx.tokens.color.line.control_edge),
+                radius: UiTokens::corner(cx.tokens.shape.radius.control),
+            }),
         }
     }
 
@@ -419,8 +449,14 @@ impl<T: Value + 'static> Component for Segmented<'_, T> {
             }
             return;
         }
+        if let Some(track) = cx.style.track {
+            ui.draw().fill(&PaintShape::Rect(cx.rect, track.radius), track.fill);
+        }
         for (at, entry) in self.segments() {
             ui.face(Self::part(at), Self::face(entry));
+        }
+        if let Some(track) = cx.style.track {
+            ui.draw().stroke_placed(&PaintShape::Rect(cx.rect, track.radius), StrokePlace::Inside, StrokeWidth::Thin, track.edge);
         }
     }
 
