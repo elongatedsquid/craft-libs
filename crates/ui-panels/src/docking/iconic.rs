@@ -689,7 +689,12 @@ impl<P: Value + Hash + Debug + 'static> Component for IconicColumn<'_, P> {
         let plan = self.plan(rect, &sizes, cx.flow.is_rtl());
         self.bar_rect = plan.bar;
         if self.bar == ColumnBar::Own {
-            let (chevron, _) = bar_slots(plan.bar, self.edge, cx.flow.is_rtl());
+            let chevron = if cx.style.separator == IconGroupSeparator::Rule && plan.bar.width() < sizes.labels {
+                let side = plan.bar.height().min(plan.bar.width());
+                Rect::from_center_size(plan.bar.center(), Vec2::splat(side))
+            } else {
+                bar_slots(plan.bar, self.edge, cx.flow.is_rtl()).0
+            };
             let name = ColumnArrow::Collapse.name(&cx.words::<DockWords>(), self.expanded());
             let _ = cx.header_part(chevron_edge(self.edge), CHEVRON, chevron).sense(Sense::CLICK | Sense::FOCUS).focusable().tooltip(name);
         }
@@ -844,6 +849,9 @@ impl<P: Value + Hash + Debug + 'static> Component for IconicColumn<'_, P> {
         paint_card(ui, cx.rect, card, &cx.style.card, &cx.style.card_bar, bar, self.tab_look);
         if self.bar == ColumnBar::Own {
             paint_chevron(ui, self.edge, ColumnArrow::Collapse, self.expanded(), cx.flow.is_rtl(), &cx.words::<DockWords>());
+            if cx.style.separator == IconGroupSeparator::Rule {
+                ui.draw().edge_rule(RuleKind::Divider, self.bar_rect, crate::primitives::RectSide::Bottom);
+            }
         }
         let flat = self.flat();
         for (at, &cell) in flat.iter().enumerate() {
