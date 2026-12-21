@@ -729,7 +729,7 @@ impl Component for Tab<'_> {
             icon: IconLook::new(sizes.icon, label_ink),
             underline: c(if accent_text { colors.accent.indicator } else { colors.text.normal }),
             indicator: (!text_only && (strong || divided_panel || cx.contrast() == Contrast::High)).then(|| c(colors.accent.indicator)),
-            indicator_muted: divided_panel.then(|| c(colors.line.button_edge)),
+            indicator_muted: divided_panel.then(|| c(colors.line.control_edge)),
             divider: (key.kind.trailing_divider() || divided_panel) && !bare_underlined,
             divided_panel,
             pill,
