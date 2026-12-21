@@ -385,7 +385,16 @@ pub(super) fn metrics_of(cx: &StyleCx<'_>, parts: &VariantParts, arrangement: Ar
 /// The surface of a button from its variant: raised unless flat (ghost, or a custom look with no fill or edge at
 /// rest), the variant's fill and edge.
 pub(super) fn surface(cx: &StyleCx<'_>, parts: &VariantParts) -> SurfaceLook {
-    let mut look = SurfaceLook::new(parts.fill.clone()).radius(parts.radius);
+    let fill = if cx.env::<super::OutlineButtonFill>() == super::OutlineButtonFill::Control
+        && matches!(cx.variant, Variant::Look { emphasis: Emphasis::Outline, tone: Tone::Neutral, .. })
+    {
+        let c = &cx.tokens.color;
+        let off = States::new(cx.color(c.surface.control), cx.color(c.state.hover), cx.color(c.state.pressed), cx.color(Rgba::TRANSPARENT));
+        parts.fill.clone().off(off)
+    } else {
+        parts.fill.clone()
+    };
+    let mut look = SurfaceLook::new(fill).radius(parts.radius);
     let variant = cx.variant.resolve(cx.tokens);
     let flat = match cx.variant {
         Variant::Look { emphasis, .. } => emphasis == Emphasis::Ghost,

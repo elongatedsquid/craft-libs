@@ -134,6 +134,19 @@ pub enum ActiveLook {
     Bare,
 }
 
+/// Rest fill for neutral outline (`Variant::SECONDARY`) buttons. An app sets it once at its root (`RootEnv::values`);
+/// the default is [`OutlineButtonFill::Clear`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, EnvValue, MemoProps)]
+#[env(style)]
+#[non_exhaustive]
+pub enum OutlineButtonFill {
+    /// Transparent at rest (border only).
+    #[default]
+    Clear,
+    /// Filled with `surface.control` at rest inside the button's border.
+    Control,
+}
+
 /// How a toggle button that shows a text label shows that it is on, where an app's labelled toggles had another on
 /// look than its icon toggles (FilmCraft's labelled toggles are a solid accent tile, its icon toggles the pressed
 /// fill). An app sets it once at its root (`RootEnv::values`); unset, a labelled toggle takes the scope's
