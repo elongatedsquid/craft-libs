@@ -805,7 +805,7 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
         let sense = if self.movable { Sense::CLICK | Sense::DRAG | Sense::FOCUS } else { Sense::CLICK | Sense::FOCUS };
         let _ = cx.header_part(HeaderEdge::End, GRIP, band).sense(sense).focusable();
         // An icon button is square: its side is its room past the gap before it, at most the slot's height.
-        let plain = !self.centered_title && self.tab_look == PanelTabLook::Plain;
+        let plain = !self.centered_title && matches!(self.tab_look, PanelTabLook::Plain | PanelTabLook::Divided);
         let square = |end: Rect| {
             let height = end.width().min(slot.height());
             let top = if plain { slot.top() } else { slot.center().y - height / 2.0 };

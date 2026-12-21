@@ -2695,3 +2695,62 @@ fn large_text_tabs_have_bigger_labels_and_a_wider_gap() {
     assert!(large_gap > gap, "the large tabs stand further apart: {large_gap} against {gap}");
     assert!(large_width > width, "the large labels are set larger or stronger: {large_width} against {width}");
 }
+
+/// Divided panel tabs (`PanelTabLook::Divided`) paint a trailing vertical divider on each tab and a top accent
+/// indicator bar along the shown tab's top edge, where plain panel tabs paint neither.
+#[trial]
+fn divided_panel_tabs_paint_dividers_and_a_top_indicator_on_the_shown_tab() {
+    use craft_ui::tabs::PanelTabLook;
+    let frame = |look: PanelTabLook| {
+        let mut fixture = Fixture::new(move |ui| {
+            let keys = [0_usize, 1];
+            let source = keyed(&keys, |key: &usize| *key);
+            let strip = TabStrip::new("Panels").kind(TabKind::Panel).panel_look(look).shown(1);
+            let _ = strip.show_items(ui, &source, &mut |key, _| Tab::new(TITLES[*key]));
+        });
+        fixture.room(egui::Vec2::new(480.0, 120.0)).settle();
+        let (idle, shown) = (tab_rect(fixture.tree(), TITLES[0]), tab_rect(fixture.tree(), TITLES[1]));
+        (fixture.frame_shapes(), idle, shown)
+    };
+    let has_top_bar = |shapes: &[egui::Shape], rect: Rect| {
+        shapes.iter().any(|shape| match shape {
+            egui::Shape::Rect(r) => {
+                r.fill != egui::Color32::TRANSPARENT
+                    && (r.rect.left() - rect.left()).abs() <= 1.0
+                    && (r.rect.right() - rect.right()).abs() <= 1.0
+                    && (r.rect.top() - rect.top()).abs() <= 1.0
+                    && r.rect.height() > 0.0
+                    && r.rect.height() <= 4.0
+            }
+            _ => false,
+        })
+    };
+    let has_trailing_divider = |shapes: &[egui::Shape], rect: Rect| {
+        shapes.iter().any(|shape| match shape {
+            egui::Shape::LineSegment { points, stroke } => {
+                stroke.color != egui::Color32::TRANSPARENT
+                    && (points[0].x - rect.right()).abs() <= 1.5
+                    && (points[1].x - rect.right()).abs() <= 1.5
+                    && (points[1].y - points[0].y).abs() >= rect.height() - 2.0
+            }
+            egui::Shape::Rect(r) => {
+                r.fill != egui::Color32::TRANSPARENT
+                    && (r.rect.right() - rect.right()).abs() <= 1.5
+                    && r.rect.width() <= 2.0
+                    && r.rect.height() >= rect.height() - 2.0
+            }
+            _ => false,
+        })
+    };
+    let (plain, plain_idle, plain_shown) = frame(PanelTabLook::Plain);
+    assert!(!has_top_bar(&plain, plain_shown), "plain panel tabs paint no top indicator");
+    assert!(!has_trailing_divider(&plain, plain_idle), "plain panel tabs paint no trailing divider");
+
+    let (divided, idle, shown) = frame(PanelTabLook::Divided);
+    assert!(filled_over(&divided, shown), "divided panel tabs fill their shown tab {shown:?}");
+    assert!(!filled_over(&divided, idle), "divided panel tabs leave inactive tabs unfilled {idle:?}");
+    assert!(has_top_bar(&divided, shown), "divided panel tabs paint a top indicator bar on the shown tab {shown:?}");
+    assert!(!has_top_bar(&divided, idle), "divided panel tabs paint no top indicator on inactive tabs {idle:?}");
+    assert!(has_trailing_divider(&divided, idle), "divided panel tabs paint a trailing divider on inactive tabs {idle:?}");
+    assert!(has_trailing_divider(&divided, shown), "divided panel tabs paint a trailing divider on the shown tab {shown:?}");
+}

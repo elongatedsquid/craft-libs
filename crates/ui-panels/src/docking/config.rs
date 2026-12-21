@@ -121,8 +121,9 @@ pub struct DockConfig {
     pub wheel_selects_tabs: bool,
     /// The look of the groups' panel tabs: the shown tab on the panel surface ([`PanelTabLook::Plain`]), on a
     /// filled rounded pill ([`PanelTabLook::Pill`]), on that pill with an upper-case caption label
-    /// ([`PanelTabLook::PillCaption`]), a square filled block on a canvas strip ([`PanelTabLook::Block`]), or an
-    /// underlined label on a panel-surface strip ([`PanelTabLook::Underline`]).
+    /// ([`PanelTabLook::PillCaption`]), a square filled block on a canvas strip ([`PanelTabLook::Block`]), an
+    /// underlined label on a panel-surface strip ([`PanelTabLook::Underline`]), or plain-height tabs with trailing
+    /// dividers and a top accent indicator strip on the shown tab ([`PanelTabLook::Divided`]).
     pub tab_look: PanelTabLook,
     /// A floating window opens in an OS window of its own where the window host opens OS windows and reports where
     /// they are on the desktop (not on Wayland) and its panels allow it (`PanelSpec::allow_native`). Elsewhere, and

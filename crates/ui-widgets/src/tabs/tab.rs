@@ -600,6 +600,7 @@ impl Component for Tab<'_> {
         let bare_underlined = (key.kind == TabKind::Panel && key.panel_look == PanelTabLook::Underline)
             || (key.kind == TabKind::Document && cx.env::<super::DocumentTabLook>() == super::DocumentTabLook::Underline);
         let shrinking = key.kind.shrinks_in(cx.env::<super::DocumentTabLook>());
+        let divided_panel = key.kind == TabKind::Panel && key.panel_look == PanelTabLook::Divided;
         let fill = if ribbon {
             Stateful::new(c(clear)).off(States::new(c(clear), hover, c(clear), c(clear))).on(States::new(c(clear), c(clear), c(clear), c(clear)))
         } else if filled {
@@ -610,9 +611,9 @@ impl Component for Tab<'_> {
         } else if key.kind == TabKind::Panel && key.panel_look == PanelTabLook::Block {
             let control = c(colors.surface.control);
             Stateful::new(c(clear)).off(States::new(c(clear), hover, hover, c(clear))).on(States::new(control, control, control, control))
-        } else if shrinking || strong {
-            // PdfCraft's and VectorCraft's tabs: an inactive tab under the pointer takes the hover fill, a step short of
-            // the selected tab's panel fill, so hovering never reads as selecting.
+        } else if shrinking || strong || divided_panel {
+            // PdfCraft's, VectorCraft's and divided panel tabs: an inactive tab under the pointer takes the hover fill,
+            // a step short of the selected tab's panel fill, so hovering never reads as selecting.
             let pressed = c(colors.state.pressed);
             Stateful::new(c(clear)).off(States::new(c(clear), hover, pressed, c(clear))).on(States::new(c(panel), c(panel), c(panel), c(panel)))
         } else {
@@ -698,8 +699,8 @@ impl Component for Tab<'_> {
             detail: TextLook::new(TypeRole::Caption, ink(colors.text.faint, if filled { chosen.1 } else { colors.text.faint })),
             icon: IconLook::new(sizes.icon, label_ink),
             underline: c(if accent_text { colors.accent.indicator } else { colors.text.normal }),
-            indicator: (!text_only && (strong || cx.contrast() == Contrast::High)).then(|| c(colors.accent.indicator)),
-            divider: key.kind.trailing_divider() && !bare_underlined,
+            indicator: (!text_only && (strong || divided_panel || cx.contrast() == Contrast::High)).then(|| c(colors.accent.indicator)),
+            divider: (key.kind.trailing_divider() || divided_panel) && !bare_underlined,
             pill,
             close_side: close_side(cx.os, cx.direction.is_rtl()),
             close_glyph: (cx.env::<TabCloseLook>() == TabCloseLook::Glyph).then(|| CloseGlyph {

@@ -168,6 +168,10 @@ pub enum PanelTabLook {
     /// underlined, as a text tab's is. A dock group's strip lies on `surface.panel`, and its panel menu button stands
     /// in the strip's middle. Short of room, every tab shrinks, the shown one too, and a cut label ends in an ellipsis.
     Underline,
+    /// Plain-height tabs on `surface.background` with a trailing vertical divider on each tab and a top accent
+    /// indicator strip on the shown tab. Inactive tabs take `state.hover` under the pointer rather than the shown
+    /// tab's panel fill.
+    Divided,
 }
 
 impl PanelTabLook {
