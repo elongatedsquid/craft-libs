@@ -174,6 +174,10 @@ pub struct DockConfig {
     /// Places a docked column's collapse chevron inline inside its top group's tab row instead of reserving a
     /// separate column bar above the tabs.
     pub inline_column_collapse: bool,
+    /// Shows each panel's [`PanelSpec::icon`](super::PanelSpec::icon) before its title in dock group tab strips.
+    pub tab_icons: bool,
+    /// Paints grip tick marks inside each dock group's header drag band.
+    pub header_grip_marks: bool,
 }
 
 /// Where a group's panel menu lists the dock's rows (Close, Float, Move, Maximize) against the host's own rows.
@@ -224,6 +228,8 @@ impl Default for DockConfig {
             menu_order: DockMenuOrder::HostFirst,
             rail_active_look: None,
             inline_column_collapse: false,
+            tab_icons: false,
+            header_grip_marks: false,
         }
     }
 }
@@ -444,6 +450,20 @@ impl DockConfig {
     #[must_use]
     pub fn inline_column_collapse(mut self, on: bool) -> Self {
         self.inline_column_collapse = on;
+        self
+    }
+
+    /// See [`DockConfig::tab_icons`].
+    #[must_use]
+    pub fn tab_icons(mut self, on: bool) -> Self {
+        self.tab_icons = on;
+        self
+    }
+
+    /// See [`DockConfig::header_grip_marks`].
+    #[must_use]
+    pub fn header_grip_marks(mut self, on: bool) -> Self {
+        self.header_grip_marks = on;
         self
     }
 

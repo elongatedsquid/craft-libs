@@ -2206,6 +2206,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                                     .count(spec.count)
                                     .caption(spec.caption.clone())
                                     .swatch(spec.swatch)
+                                    .icon(scene.config.tab_icons.then(|| spec.icon.clone()).flatten())
                                     .documents(documents)
                                     .hide_lone_tab(spec.hide_lone_tab)
                             })
@@ -2310,6 +2311,9 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             }
             if scene.config.wheel_selects_tabs {
                 group = group.wheel_selects_tabs();
+            }
+            if scene.config.header_grip_marks {
+                group = group.header_grip_marks();
             }
             group
         };

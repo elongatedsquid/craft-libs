@@ -141,6 +141,8 @@ pub struct PanelTitle {
     pub caption: Option<Label>,
     /// The data colour before the tab's text ([`PanelSpec::swatch`]).
     pub swatch: Option<Option<craft_theme::Srgba>>,
+    /// The optional vector icon before the tab's text ([`PanelSpec::icon`]), shown when [`DockConfig::tab_icons`] is on.
+    pub icon: Option<crate::primitives::IconSpec<'static>>,
     /// The panel's documents, as tabs after the group's panel tabs ([`PanelSpec::documents`]).
     pub documents: Vec<PanelDocument>,
     /// The panel shows no tab while it is alone in its group ([`PanelSpec::hide_lone_tab`]).
@@ -193,6 +195,7 @@ impl PanelTitle {
             count: None,
             caption: None,
             swatch: None,
+            icon: None,
             documents: Vec::new(),
             hide_lone_tab: false,
         }
@@ -207,6 +210,13 @@ impl PanelTitle {
     #[must_use]
     pub fn swatch(mut self, swatch: Option<Option<craft_theme::Srgba>>) -> Self {
         self.swatch = swatch;
+        self
+    }
+
+    /// The vector icon shown before the tab's text when `DockConfig::tab_icons` is enabled.
+    #[must_use]
+    pub fn icon(mut self, icon: Option<crate::primitives::IconSpec<'static>>) -> Self {
+        self.icon = icon;
         self
     }
 

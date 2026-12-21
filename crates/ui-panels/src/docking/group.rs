@@ -393,6 +393,8 @@ pub struct DockGroupStyle {
     focus: FocusLook,
     /// The rule across the top of the body of the dock's current group: `line.focus`.
     current: StyleColor,
+    /// The tick marks painted in the header drag band when [`DockGroup::header_grip_marks`] is on.
+    grip_marks: GripMarks,
     header: f32,
     sizes: DockSizes,
 }
@@ -495,8 +497,11 @@ pub struct DockGroup<'a, P: Clone + Hash + Send + Sync + 'static> {
     /// group shows in an iconic column's flyout, and the button floats its shown panel where the flyout is.
     #[prop(flag)]
     float_button: bool,
-    /// Optional inline column collapse chevron at the trailing edge of the header (`DockConfig::inline_column_collapse`).
+    /// Optional inline column collapse chevron right next to the tabs (`DockConfig::inline_column_collapse`).
     collapse_button: Option<(DockEdge, ColumnArrow)>,
+    /// Paints grip tick marks inside the header drag band (`DockConfig::header_grip_marks`).
+    #[prop(flag)]
+    header_grip_marks: bool,
     /// The size of the panel menu button's glyph (`DockConfig::panel_menu_glyphs`).
     #[prop]
     panel_menu_glyphs: GlyphRole,
@@ -574,6 +579,7 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
             panel_menu_icon: IconId::new("more"),
             float_button: false,
             collapse_button: None,
+            header_grip_marks: false,
             panel_menu_glyphs: GlyphRole::Control,
             command_states: Vec::new(),
             extra: None,
@@ -758,7 +764,11 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
         match tab.swatch {
             Some(Some(color)) => face = face.icon(IconSpec::swatch(color)),
             Some(None) => face = face.icon(IconSpec::empty_swatch()),
-            None => {}
+            None => {
+                if let Some(icon) = tab.icon {
+                    face = face.icon(icon.clone());
+                }
+            }
         }
         let size = cx.face(face);
         if tabs.len() > 1 { size.x + size.y } else { size.x }
@@ -796,7 +806,14 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
 
     fn style(cx: &StyleCx<'_>, _: DockGroupStyleKey<P>) -> DockGroupStyle {
         let sizes = DockSizes::style(cx);
-        DockGroupStyle { metrics: Metrics::new(), focus: cx.focus_look(), current: cx.color(cx.tokens.color.line.focus), header: sizes.strip, sizes }
+        DockGroupStyle {
+            metrics: Metrics::new(),
+            focus: cx.focus_look(),
+            current: cx.color(cx.tokens.color.line.focus),
+            grip_marks: GripMarks::style(cx),
+            header: sizes.strip,
+            sizes,
+        }
     }
 
     fn sense(&self) -> Sense {
@@ -821,7 +838,7 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
         let close_room = self.close_room(cx);
         let (close_slot, flow) = flow.take_end(close_room);
         let collapse_room = self.collapse_room(cx);
-        let (collapse_slot, flow) = flow.take_end(collapse_room);
+        let (collapse_slot, flow) = flow.take_start(collapse_room);
         let slot = flow.rect();
         // The band takes what the slot leaves past the trailing buttons, which a narrowed header takes from the band.
         let edge = self.menu_edge();
@@ -840,8 +857,8 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
         };
         if let Some((_, arrow)) = self.collapse_button {
             let width = (collapse_room - gap).max(0.0);
-            let end = craft_behavior::Flow::new(collapse_slot, cx.flow.is_rtl()).take_end(width).0;
-            let button = square(end);
+            let start = craft_behavior::Flow::new(collapse_slot, cx.flow.is_rtl()).take_start(width).0;
+            let button = square(start);
             let _ = cx
                 .header_part(HeaderEdge::End, CHEVRON, button)
                 .sense(Sense::CLICK | Sense::FOCUS)
@@ -981,6 +998,12 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
     /// The Float and panel menu buttons, over the header's band, and the group's frame, over the tabs and the body so
     /// the strip's tabs meet it. The current group's outline goes over the body, so no surface the panel paints hides it.
     fn paint_over(&mut self, ui: &mut PaintUi<'_>, cx: &Cx<'_, Self>) {
+        if self.header_grip_marks
+            && let Some(grip) = cx.part_if_declared(GRIP)
+            && grip.rect.width() >= 20.0
+        {
+            cx.style.grip_marks.paint_in(ui, grip.rect);
+        }
         if cx.part_if_declared(FLOAT).is_some() {
             ui.face(FLOAT, Self::float_face(cx.words::<DockWords>().float_panel.clone()));
         }
@@ -1477,6 +1500,7 @@ struct StripTab<'t> {
     key: PanelKey,
     title: &'t Label,
     swatch: Option<Option<craft_theme::Srgba>>,
+    icon: Option<&'t IconSpec<'static>>,
     closes: bool,
     count: Option<usize>,
     /// A document's tab: it is dragged only among its panel's documents, to change their order.
@@ -1491,6 +1515,7 @@ fn strip_tabs(panels: &[PanelTitle], closable: bool) -> Vec<StripTab<'_>> {
             key: panel.document_key(document.id),
             title: &document.label,
             swatch: document.swatch,
+            icon: None,
             closes: closable && document.closable,
             count: None,
             document: true,
@@ -1504,6 +1529,7 @@ fn strip_tabs(panels: &[PanelTitle], closable: bool) -> Vec<StripTab<'_>> {
             key: panel.key,
             title: &panel.title,
             swatch: panel.swatch,
+            icon: panel.icon.as_ref(),
             closes: closable && panel.closable,
             count: panel.count,
             document: false,
@@ -1547,11 +1573,15 @@ fn strip_tab<'t>(
     if let Some(count) = tab.and_then(|tab| tab.count) {
         shown = shown.detail(env.format().integer(u64::try_from(count).unwrap_or(u64::MAX)));
     }
-    // A data colour before the name, in the tab's icon slot; not part of its name.
+    // A data colour before the name, in the tab's icon slot; else the panel's icon when `DockConfig::tab_icons` is on.
     match tab.and_then(|tab| tab.swatch) {
         Some(Some(color)) => shown = shown.icon(IconSpec::swatch(color)),
         Some(None) => shown = shown.icon(IconSpec::empty_swatch()),
-        None => {}
+        None => {
+            if let Some(icon) = tab.and_then(|tab| tab.icon) {
+                shown = shown.icon(icon.clone());
+            }
+        }
     }
     match mark.and_then(|(_, hint)| hint.clone()) {
         Some(hint) => shown.tooltip(hint),
