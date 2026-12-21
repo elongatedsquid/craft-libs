@@ -221,6 +221,9 @@ pub struct IconicColumnStyle {
     card: SurfaceStyle,
     /// The bar across a card's top beside block tabs.
     card_bar: SurfaceStyle,
+    /// Hover plate fill and corner radius for collapsed rail icon cells.
+    cell_hover: StyleColor,
+    cell_radius: egui::CornerRadius,
 }
 
 /// A column collapsed to icons: the column bar over icon groups, one cell per panel. A panel without an icon shows the
@@ -671,6 +674,8 @@ impl<P: Value + Hash + Debug + 'static> Component for IconicColumn<'_, P> {
             rule_inset: cx.tokens.space.gap.inline,
             card: card_style(cx),
             card_bar: card_bar_style(cx),
+            cell_hover: cx.color(colors.surface.control),
+            cell_radius: crate::style::UiTokens::corner(cx.tokens.shape.radius.control),
         }
     }
 
@@ -872,6 +877,12 @@ impl<P: Value + Hash + Debug + 'static> Component for IconicColumn<'_, P> {
                 None => IconButton::new(icon),
             };
             // A cell is a rail button: the tool rail's size and glyphs, so a collapsed column's icons match the tools'.
+            if !selected
+                && let Some(part) = cx.part_if_declared(CELL.at(at as u64))
+                && part.hovered
+            {
+                ui.draw().fill(&crate::primitives::PaintShape::Rect(part.rect, cx.style.cell_radius), cx.style.cell_hover);
+            }
             let cell = face.label(spec.label).selected(selected).size(ControlSize::Md).glyphs(GlyphRole::ToolRail);
             ui.face(CELL.at(at as u64), cell);
         }

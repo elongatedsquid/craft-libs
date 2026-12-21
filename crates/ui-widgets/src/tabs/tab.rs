@@ -679,7 +679,7 @@ impl Component for Tab<'_> {
             detail_line: line(TypeRole::Caption),
             underline_gap: space.gap.tight,
             underline_run: if key.spacing == super::TabSpacing::Wide { space.gap.item } else { 0.0 },
-            indicator: stroke.thick,
+            indicator: if divided_panel || strong { (stroke.thick + 1.0).max(3.0) } else { stroke.thick },
             text_only,
             // A strip that slides its underline paints the one underline itself.
             underlined: (text_only && !key.kind.slides_underline()) || bare_underlined,

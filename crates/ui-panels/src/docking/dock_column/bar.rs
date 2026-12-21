@@ -48,13 +48,15 @@ pub(in crate::docking) struct ColumnGrip<P> {
     pub(in crate::docking) name: Label,
 }
 
-/// The look of the collapse control: ghost, with the muted text until the pointer is over it, and no fill under the
-/// pointer.
+/// The look of the collapse control: ghost, with muted text at rest and a clear control-surface hover highlight.
 fn collapse_look(tokens: &Tokens) -> VariantLook {
     let ghost = VariantLook::of(Emphasis::Ghost, Tone::Neutral, tokens);
     let mut text = ghost.text;
     text.rest = tokens.color.text.muted;
-    VariantLook::new(States::new(ghost.fill.rest, ghost.fill.rest, ghost.fill.rest, ghost.fill.rest), text)
+    VariantLook::new(
+        States::new(ghost.fill.rest, tokens.color.surface.control, tokens.color.state.pressed, ghost.fill.disabled),
+        text,
+    )
 }
 
 const COLLAPSE: CustomVariant = CustomVariant::new::<IconButtonStyleKey>("craft_ui.dock-collapse", collapse_look);
