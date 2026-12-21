@@ -979,6 +979,8 @@ struct Look {
     flyout: bool,
     /// The group is a tool rail alone in a compact floating window ([`Pass::bare_rail`]): it shows no grip strip.
     bare: bool,
+    /// Optional inline column collapse chevron (`DockConfig::inline_column_collapse`) for the top group of a column.
+    collapse: Option<(DockEdge, ColumnArrow)>,
 }
 
 /// What a group's header shows besides its panels' bodies: the tab titles, whether the host gave any panel menu rows,
@@ -2012,7 +2014,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                     body,
                     members,
                     *active,
-                    Look { id: None, minimized: false, section: None, in_window: false, flyout: false, bare: false },
+                    Look { id: None, minimized: false, section: None, in_window: false, flyout: false, bare: false, collapse: None },
                     GroupAt::Show(rect),
                 );
             }
@@ -2030,7 +2032,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                     for (entry, height) in entries.iter().zip(&heights) {
                         let section = Rect::from_min_size(Pos2::new(rect.left(), top), Vec2::new(rect.width(), *height));
                         top += height;
-                        let look = Look { id: None, minimized: !entry.open, section: Some(entry.open), in_window: false, flyout: false, bare: false };
+                        let look = Look { id: None, minimized: !entry.open, section: Some(entry.open), in_window: false, flyout: false, bare: false, collapse: None };
                         self.group(ui, inner, std::slice::from_ref(&entry.panel), 0, look, GroupAt::Show(section));
                     }
                 });
@@ -2268,6 +2270,9 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             }
             if look.flyout && floats_out {
                 group = group.float_button();
+            }
+            if let Some((edge, arrow)) = look.collapse {
+                group = group.collapse_button(edge, arrow);
             }
             if scene.config.current_outline && scene.current_panel == Some(&members[at]) {
                 group = group.current();
@@ -2537,6 +2542,9 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             let label = Arc::from(body.words::<DockWords>().float_panel.as_str());
             self.report.flyout.push(EditEvent::set(Mixed::Same(Some(shown.clone())), None, label, None));
         }
+        self.report.actions.extend(output.collapse.then_some(look.collapse).flatten().map(|(_, arrow)| {
+            arrow.switched_steps().map_or_else(|| Action::set_iconic(anchor.clone(), true), |steps| Action::set_column_steps(anchor.clone(), steps))
+        }));
         None
     }
 
@@ -2568,7 +2576,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
     /// A group of a column, docked or in a floating window (`in_window`), in its column or in an iconic column's
     /// flyout (`flyout`).
     fn group_of(&mut self, ui: &mut Ui, body: &mut BodyCx<'_>, group: &Group<P>, at: GroupAt, in_window: bool, flyout: bool) -> Option<f32> {
-        let look = Look { id: None, minimized: group.minimized, section: None, in_window, flyout, bare: false };
+        let look = Look { id: None, minimized: group.minimized, section: None, in_window, flyout, bare: false, collapse: None };
         self.group(ui, body, &group.panels, group.active, look, at)
     }
 
@@ -3337,6 +3345,8 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             let host = self.panels;
             let source_key = |kind: &SourceKind<P>| host.borrow().source_key(kind);
             let arrow = self.arrow_of(column);
+            let inline_collapse = bar == ColumnBar::Own && scene.config.inline_column_collapse;
+            let column_bar = if inline_collapse { ColumnBar::Inline } else { bar };
             let column_id = placement_id.with("expanded column");
             // A tool rail alone in a compact window fills the window's body, which is as tall as the rail's rows: it
             // keeps no group's least height there and never scrolls.
@@ -3347,7 +3357,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                     .saved_height_floors(scrolling)
                     .source_key(&source_key)
                     .edge(edge)
-                    .bar(bar)
+                    .bar(column_bar)
                     .arrow(arrow)
                     .within(within)
                     .auto_collapse(scene.auto_collapse)
@@ -3359,6 +3369,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 shown.show_groups_at(ui, rect, |group, at, ui, body| {
                     // Measuring and replay may invoke this callback again, so the position comes from the layout.
                     let index = column.groups.iter().position(|candidate| std::ptr::eq(candidate, group));
+                    let collapse = (inline_collapse && index == Some(0) && arrow != ColumnArrow::Fixed).then_some((edge, arrow));
                     let look = Look {
                         id: Some(column_id.with(("group", index))),
                         minimized: group.minimized,
@@ -3366,11 +3377,12 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                         in_window,
                         flyout: false,
                         bare,
+                        collapse,
                     };
                     pass.group(ui, body, &group.panels, group.active, look, GroupAt::Show(fill.unwrap_or(at)));
                 })
             };
-            let bar_height = if bar == ColumnBar::Own { scene.sizes.bar } else { 0.0 };
+            let bar_height = if column_bar == ColumnBar::Own { scene.sizes.bar } else { 0.0 };
             let height = if bare {
                 cell.height()
             } else {

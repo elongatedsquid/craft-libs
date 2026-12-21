@@ -2,6 +2,7 @@
 //! button, over the body of the active panel. The band and the button are the group's own parts.
 
 use super::commands::DockCommands;
+use super::dock_column::{CHEVRON, ColumnArrow, describe_chevron, paint_chevron};
 use super::drop::{self, DragUnit, start_group_drag};
 use super::panels::{HeaderPlace, HeaderShare};
 use super::targets::{DockSizes, DockSpot, DockTargets, ZoneRule};
@@ -26,6 +27,7 @@ use crate::runtime::memory::{Remember as _, sub};
 use crate::sections::FooterBar;
 use crate::style::{ComponentStyle, Corners, FocusLook, GlyphRole, RuleLook, RuleWidth, StyleColor, StyleCx, SurfaceKind, TypeRole};
 use crate::tabs::{PanelTabLook, Tab, TabKind, TabStrip, TornOff};
+use craft_behavior::dock::DockEdge;
 use craft_behavior::{CursorIcon, CursorPriority, DockSide, IconId, Metrics, PartKey, PressPhase, Proposal, Sense, keyed};
 use craft_theme::{ControlSize, Tokens};
 use egui::{Id, Pos2, Rect, Response, Ui, Vec2};
@@ -354,6 +356,9 @@ pub struct DockGroupOutput {
     /// The Float button ([`float_button`](DockGroup::float_button)) was pressed this pass: the host floats the shown
     /// panel where the group is.
     pub float: bool,
+    /// The inline column collapse chevron ([`collapse_button`](DockGroup::collapse_button)) was pressed this pass:
+    /// the host collapses the column to icons (or steps a stepped column).
+    pub collapse: bool,
     /// A panel tab was dragged out of the dock's windows.
     pub torn_off: Option<TornOff<PanelKey>>,
     /// A drag started on the group this pass: of the whole group on its band or its strip's empty room, or of a tab.
@@ -404,6 +409,7 @@ struct Reported {
     commands: Vec<DockCommands>,
     toggle_minimized: bool,
     float: bool,
+    collapse: bool,
     torn_off: Option<TornOff<PanelKey>>,
     drag_started: bool,
     /// A drag started on the strip's empty room, which `finish` starts as a drag of the group.
@@ -489,6 +495,8 @@ pub struct DockGroup<'a, P: Clone + Hash + Send + Sync + 'static> {
     /// group shows in an iconic column's flyout, and the button floats its shown panel where the flyout is.
     #[prop(flag)]
     float_button: bool,
+    /// Optional inline column collapse chevron at the trailing edge of the header (`DockConfig::inline_column_collapse`).
+    collapse_button: Option<(DockEdge, ColumnArrow)>,
     /// The size of the panel menu button's glyph (`DockConfig::panel_menu_glyphs`).
     #[prop]
     panel_menu_glyphs: GlyphRole,
@@ -565,6 +573,7 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
             menu_at_start: false,
             panel_menu_icon: IconId::new("more"),
             float_button: false,
+            collapse_button: None,
             panel_menu_glyphs: GlyphRole::Control,
             command_states: Vec::new(),
             extra: None,
@@ -706,6 +715,13 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
         if self.shows_menu_button() { self.menu_gap(cx.tokens) + cx.face(self.menu_face(cx.words::<DockWords>().panel_menu.clone())).x } else { 0.0 }
     }
 
+    /// Shows an inline column collapse chevron at the trailing edge of the tab row (`DockConfig::inline_column_collapse`).
+    #[must_use]
+    pub fn collapse_button(mut self, edge: DockEdge, arrow: ColumnArrow) -> Self {
+        self.collapse_button = Some((edge, arrow));
+        self
+    }
+
     /// The Float button's face.
     fn float_face(name: Label) -> IconButton<'static> {
         IconButton::new(IconId::new("float")).size(ControlSize::Sm).label(name)
@@ -714,6 +730,15 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
     /// The room the Float button takes past the drag band, with the gap before it; none when it does not show.
     fn float_room(&self, cx: &MeasureCx<'_, Self>) -> f32 {
         if self.float_button { cx.tokens.space.gap.item + cx.face(Self::float_face(cx.words::<DockWords>().float_panel.clone())).x } else { 0.0 }
+    }
+
+    /// The room the inline column collapse chevron takes at the trailing end of the header, with the gap before it.
+    fn collapse_room(&self, cx: &MeasureCx<'_, Self>) -> f32 {
+        if self.collapse_button.is_some() {
+            cx.tokens.space.gap.item + cx.tokens.size.control.sm.min(cx.tokens.size.panel_header)
+        } else {
+            0.0
+        }
     }
 
     /// The least room the strip takes to show the shown tab's first letters: the tab as the strip builds it (icon,
@@ -795,6 +820,8 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
         let gap = cx.tokens.space.gap.item;
         let close_room = self.close_room(cx);
         let (close_slot, flow) = flow.take_end(close_room);
+        let collapse_room = self.collapse_room(cx);
+        let (collapse_slot, flow) = flow.take_end(collapse_room);
         let slot = flow.rect();
         // The band takes what the slot leaves past the trailing buttons, which a narrowed header takes from the band.
         let edge = self.menu_edge();
@@ -811,6 +838,16 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
             let top = if plain { slot.top() } else { slot.center().y - height / 2.0 };
             Rect::from_min_size(egui::Pos2::new(end.left(), top), Vec2::new(end.width(), height))
         };
+        if let Some((_, arrow)) = self.collapse_button {
+            let width = (collapse_room - gap).max(0.0);
+            let end = craft_behavior::Flow::new(collapse_slot, cx.flow.is_rtl()).take_end(width).0;
+            let button = square(end);
+            let _ = cx
+                .header_part(HeaderEdge::End, CHEVRON, button)
+                .sense(Sense::CLICK | Sense::FOCUS)
+                .focusable()
+                .tooltip(arrow.name(&words, true));
+        }
         // A trailing panel menu button takes the end, past the gap before it (none where the band takes that gap); the
         // Float button the room before it.
         let (menu, rest) = rest.take_end((menu_room - self.menu_gap(cx.tokens)).max(0.0));
@@ -859,9 +896,14 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
     fn access(&self, access: &mut Access, cx: &Cx<'_, Self>) {
         let words = cx.words::<DockWords>();
         // AccessKit traverses these sibling nodes in emission order.
-        let parts = if self.menu_edge() == HeaderEdge::Start { [MENU, GRIP, FLOAT, CLOSE] } else { [GRIP, FLOAT, MENU, CLOSE] };
+        let parts = if self.menu_edge() == HeaderEdge::Start { [MENU, GRIP, FLOAT, CHEVRON, CLOSE] } else { [GRIP, FLOAT, MENU, CHEVRON, CLOSE] };
         for part in parts.into_iter().filter(|part| cx.part_if_declared(*part).is_some()) {
             match part {
+                CHEVRON => {
+                    if let Some((_, arrow)) = self.collapse_button {
+                        describe_chevron(access, &arrow.name(&words, true));
+                    }
+                }
                 GRIP => {
                     let node = access.node(GRIP, Role::BUTTON);
                     node.name = Name::Text(words.move_group.fill(&[]));
@@ -945,6 +987,9 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
         if cx.part_if_declared(MENU).is_some() {
             ui.face(MENU, self.menu_face(cx.words::<DockWords>().panel_menu.clone()));
         }
+        if let Some((edge, arrow)) = self.collapse_button.filter(|_| cx.part_if_declared(CHEVRON).is_some()) {
+            paint_chevron(ui, edge, arrow, true, cx.flow.is_rtl(), &cx.words::<DockWords>());
+        }
         if let Some(panel) = self.centered_close().filter(|_| cx.part_if_declared(CLOSE).is_some()) {
             ui.face(CLOSE, Self::close_face(panel, &cx.words::<DockWords>()));
         }
@@ -986,6 +1031,7 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
             focus::request(&cx.core.ctx, FocusTarget::Part(cx.core.id, GRIP.into()));
         }
         self.reported.float |= cx.part_activated(FLOAT).is_some();
+        self.reported.collapse |= self.collapse_button.is_some() && cx.part_activated(CHEVRON).is_some();
         if let Some(grip) = cx.part_if_declared(GRIP).map(|grip| grip.press) {
             self.reported.toggle_minimized |= grip.double_pressed();
             if self.movable && matches!(grip.phase, PressPhase::DragStart { .. }) {
@@ -1034,6 +1080,7 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
             commands,
             toggle_minimized,
             float,
+            collapse,
             torn_off,
             drag_started,
             tabs,
@@ -1052,6 +1099,7 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
             commands,
             toggle_minimized,
             float,
+            collapse,
             torn_off,
             drag_started,
             tabs,
@@ -1076,12 +1124,13 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
     fn header_parts(&self, cx: &MeasureCx<'_, Self>) -> HeaderParts {
         let menu = self.menu_room(cx);
         let float = self.float_room(cx);
+        let collapse = self.collapse_room(cx);
         let close = self.close_room(cx);
         let (band, least) = self.band_widths(cx.tokens);
         if self.menu_edge() == HeaderEdge::Start {
-            return HeaderParts::NONE.start(menu).end(band + float + close);
+            return HeaderParts::NONE.start(menu).end(band + float + collapse + close);
         }
-        let button = menu + float + close;
+        let button = menu + float + collapse + close;
         let parts = HeaderParts::NONE.end(band + button);
         if self.titled {
             return parts;

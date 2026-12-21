@@ -56,15 +56,23 @@ pub enum ColumnBar {
     /// The column fills a floating window, whose frame, edges and title row carry what `Own` shows: the column shows
     /// no bar, no edge divider and no frame, and registers no edge bands, since nothing goes beside a floating column.
     Window,
+    /// A docked column whose collapse chevron sits inline inside its top group's tab row: keeps the inner edge
+    /// divider, column frame, and edge drop bands, with no separate bar above the tabs.
+    Inline,
 }
 
 impl ColumnBar {
-    /// The height of the column's bar: the dock's bar height for `Own`, none for `Window`.
+    /// The height of the column's bar: the dock's bar height for `Own`, none for `Window` or `Inline`.
     pub(super) fn height(self, sizes: &DockSizes) -> f32 {
         match self {
             ColumnBar::Own => sizes.bar,
-            ColumnBar::Window => 0.0,
+            ColumnBar::Window | ColumnBar::Inline => 0.0,
         }
+    }
+
+    /// Whether the column owns docked chrome (inner edge divider, frame, edge drop bands).
+    pub(super) fn is_docked(self) -> bool {
+        matches!(self, ColumnBar::Own | ColumnBar::Inline)
     }
 }
 
@@ -329,7 +337,7 @@ impl<'a, P: Value + Hash + Debug + 'static> DockColumn<'a, P> {
     /// Returns the divider's reach into the end padding of a start-docked rail, limited to half that padding.
     fn edge_reach(&self, style: &DockColumnStyle) -> Option<f32> {
         let sizes = &style.sizes;
-        (self.bar == ColumnBar::Own && self.edge == DockEdge::Start && sizes.stepped(self.column, self.spec).is_some())
+        (self.bar.is_docked() && self.edge == DockEdge::Start && sizes.stepped(self.column, self.spec).is_some())
             .then_some(sizes.reach.min(style.rail_end_pad) / 2.0)
     }
 
@@ -553,7 +561,7 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
         for (key, _, divider) in dividers {
             divider::declare(cx, rect, DIVIDER, key, &divider);
         }
-        if self.bar == ColumnBar::Own {
+        if self.bar.is_docked() {
             let mut edge = self.edge_divider(rect, &sizes);
             if let Some(reach) = self.edge_reach(cx.style) {
                 // The rail's bar takes the pointer up to the divider, so the divider's hit area grows to the target size
@@ -576,6 +584,7 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
         let sizes = cx.style.sizes;
         let (rect, rtl, ctx) = (cx.rect, cx.flow.is_rtl(), cx.core.ctx.clone());
         let own = self.bar == ColumnBar::Own;
+        let docked = self.bar.is_docked();
         self.collapse = own && self.arrow.shown() && cx.part_activated(CHEVRON).is_some();
         let Some(base) = self.laid.take() else { return };
         let inner = self.inner(rect, rtl, &sizes);
@@ -597,7 +606,7 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
                 self.resized.push((anchor.clone(), plan.heights[group]));
             }
         }
-        if own {
+        if docked {
             let edge = self.edge_divider(rect, &sizes);
             if let Some(coord) = divider::pointer(cx, EDGE, 0, &edge).and_then(Drag::coord) {
                 self.move_edge(rect, &edge, coord);
@@ -656,13 +665,13 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
                 node.full_key(name);
             }
         }
-        if self.bar == ColumnBar::Own {
+        if self.bar.is_docked() {
             let edge = self.edge_divider(cx.rect, &sizes);
             let node = divider::describe(access, EDGE, 0, &edge, words.resize.as_str(), sizes.step);
             if let Some(name) = self.anchor(0).and_then(|first| host_key(DividerKind::ColumnEdge(first.clone()))) {
                 node.full_key(name);
             }
-            if self.arrow.shown() {
+            if self.bar == ColumnBar::Own && self.arrow.shown() {
                 describe_chevron(access, &self.arrow.name(&words, true));
             }
         }
@@ -742,7 +751,7 @@ impl<P: Value + Debug + Hash + 'static> DockColumn<'_, P> {
         if self.column.steps.is_some() && shown.any(rail) {
             DockTargets::<P>::register_icons(ctx, self.dock, rect);
         }
-        if self.bar == ColumnBar::Own {
+        if self.bar.is_docked() {
             register_edges(ctx, self.dock, first, rect, rtl, sizes);
         }
         let (mut before, half) = (first, sizes.seam_band * 0.5);

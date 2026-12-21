@@ -171,6 +171,9 @@ pub struct DockConfig {
     /// active look around it, or [`ActiveLook::Control`] beside [`PanelTabLook::Block`] tabs). The panels' own
     /// controls keep the look around the dock.
     pub rail_active_look: Option<ActiveLook>,
+    /// Places a docked column's collapse chevron inline inside its top group's tab row instead of reserving a
+    /// separate column bar above the tabs.
+    pub inline_column_collapse: bool,
 }
 
 /// Where a group's panel menu lists the dock's rows (Close, Float, Move, Maximize) against the host's own rows.
@@ -220,6 +223,7 @@ impl Default for DockConfig {
             flyout_pointer_keeps_focus: false,
             menu_order: DockMenuOrder::HostFirst,
             rail_active_look: None,
+            inline_column_collapse: false,
         }
     }
 }
@@ -433,6 +437,13 @@ impl DockConfig {
     #[must_use]
     pub fn flyout_pointer_keeps_focus(mut self, on: bool) -> Self {
         self.flyout_pointer_keeps_focus = on;
+        self
+    }
+
+    /// See [`DockConfig::inline_column_collapse`].
+    #[must_use]
+    pub fn inline_column_collapse(mut self, on: bool) -> Self {
+        self.inline_column_collapse = on;
         self
     }
 
