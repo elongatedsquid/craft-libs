@@ -178,6 +178,9 @@ pub struct DockConfig {
     pub tab_icons: bool,
     /// Paints grip tick marks inside each dock group's header drag band.
     pub header_grip_marks: bool,
+    /// Floating windows whose panels allow collapsing show a collapse chevron on their title bar and can collapse to
+    /// icons. Off: floating windows cannot be collapsed (only docked columns show the collapse chevron).
+    pub floating_collapse: bool,
     /// Paints a four-sided `SurfaceKind::Frame` border around each docked group and column. When `false`, adjacent
     /// split panes are separated only by the single splitter line (`size.pane.gap`) and docked columns paint only
     /// their inner-edge rule, eliminating doubled/tripled borders where panes meet a splitter.
@@ -234,6 +237,7 @@ impl Default for DockConfig {
             inline_column_collapse: false,
             tab_icons: false,
             header_grip_marks: false,
+            floating_collapse: true,
             group_frames: true,
         }
     }
@@ -419,6 +423,13 @@ impl DockConfig {
     #[must_use]
     pub fn group_frames(mut self, on: bool) -> Self {
         self.group_frames = on;
+        self
+    }
+
+    /// Floating window collapse chevron on or off ([`floating_collapse`](Self::floating_collapse)).
+    #[must_use]
+    pub fn floating_collapse(mut self, on: bool) -> Self {
+        self.floating_collapse = on;
         self
     }
 

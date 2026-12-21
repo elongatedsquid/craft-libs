@@ -3217,6 +3217,10 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         ColumnArrow::of(column, &scene.sizes, &spec, column.panels().all(|panel| scene.permissions(panel).collapses))
     }
 
+    fn floating_arrow(&self, column: &Column<P>) -> ColumnArrow {
+        if self.scene.config.floating_collapse { self.arrow_of(column) } else { ColumnArrow::Fixed }
+    }
+
     /// What a click on the double arrow of `column`, whose first panel is `first`, asks for when it reports
     /// `iconic`: the steps it switches to, or the collapse or expansion of the column; nothing for a column with no
     /// double arrow, whose bar's double click reports the same.
@@ -3612,7 +3616,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             } else {
                 WindowColumn::expanded(edge)
             }
-            .arrow(self.arrow_of(&window.column));
+            .arrow(self.floating_arrow(&window.column));
             // The host's keys of the window's move band and resize grips, resolved here: the window's body step, which
             // emits their nodes, takes them as keys.
             let window_keys = {
@@ -3800,11 +3804,11 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             }
             // The window's commands run from its body, below the title row.
             let body = opening.rect.size() - Vec2::new(0.0, chrome);
-            for command in commands {
+            for command in commands.into_iter().filter(|cmd| scene.config.floating_collapse || *cmd != DockCommands::CollapseToIcons) {
                 self.run(&active, command, Some(body));
             }
             // The title row is the column's bar: its double arrow collapses or expands the column.
-            if let Some(iconic) = output.iconic {
+            if let Some(iconic) = output.iconic.filter(|_| scene.config.floating_collapse) {
                 let action = self.arrow(&window.column, &anchor, iconic);
                 self.report.actions.extend(action);
             }
