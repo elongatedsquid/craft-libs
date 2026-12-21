@@ -69,10 +69,16 @@ pub enum SwatchWidth {
     /// Wider than it is high, [`WIDE_WELL`] times its height: a desktop colour button, whose colour reads as a bar beside
     /// a row's fields rather than a dot.
     Wide,
+    /// Compact rounded-pill colour chip: shorter than a standard control (`4 px` shorter, at least `size.icon.md`),
+    /// [`CHIP_WELL`] times its height wide, softer rounded corners (`>= 6 px`), and no outline at rest.
+    Chip,
 }
 
 /// The width of a [`SwatchWidth::Wide`] well over its height.
 pub const WIDE_WELL: f32 = 5.0 / 3.0;
+
+/// The width of a [`SwatchWidth::Chip`] well over its height.
+pub const CHIP_WELL: f32 = 2.1;
 
 /// The sizes of a swatch at a control size: what a composition that lays out wells reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,14 +103,23 @@ impl SwatchMetrics {
     /// The metrics at the control size of `cx`.
     pub fn of(cx: &StyleCx<'_>) -> SwatchMetrics {
         let tokens = cx.tokens;
-        let radius = match cx.env::<SwatchCorners>() {
+        let base_radius = match cx.env::<SwatchCorners>() {
             SwatchCorners::Themed => SwatchMetrics::themed_radius(tokens),
             SwatchCorners::Square => CornerRadius::ZERO,
         };
-        let side = cx.control().height;
-        let width = match cx.env::<SwatchWidth>() {
-            SwatchWidth::Square => side,
-            SwatchWidth::Wide => (side * WIDE_WELL).round(),
+        let base_side = cx.control().height;
+        let (side, width, radius) = match cx.env::<SwatchWidth>() {
+            SwatchWidth::Square => (base_side, base_side, base_radius),
+            SwatchWidth::Wide => (base_side, (base_side * WIDE_WELL).round(), base_radius),
+            SwatchWidth::Chip => {
+                let side = (base_side - 4.0).max(tokens.size.icon.md);
+                let width = (side * CHIP_WELL).round();
+                let radius = match cx.env::<SwatchCorners>() {
+                    SwatchCorners::Themed => UiTokens::corner(tokens.shape.radius.control.max(6.0)),
+                    SwatchCorners::Square => CornerRadius::ZERO,
+                };
+                (side, width, radius)
+            }
         };
         SwatchMetrics { side, width, cell: tokens.size.icon.md, radius }
     }
@@ -747,7 +762,11 @@ impl<T: Value + 'static> Component for Swatch<T> {
                 metrics.width
             },
             radius: if key.cell && !key.well { CornerRadius::ZERO } else { metrics.radius },
-            edge: Stateful::new(rest),
+            edge: if cx.env::<SwatchWidth>() == SwatchWidth::Chip && !key.cell && !key.dot {
+                Stateful::new(clear).off(States::new(clear, rest, rest, clear))
+            } else {
+                Stateful::new(rest)
+            },
             ring: Stateful::new(clear).on(States::new(accent, accent, accent, accent)).when(Flags::LEAD, cx.color(colors.line.focus)),
             mark: cx.color(colors.text.normal),
             mark_size: cx.tokens.size.icon.sm,
