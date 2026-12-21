@@ -79,11 +79,22 @@ pub(in crate::docking) fn bar_slots(bar: Rect, edge: DockEdge, rtl: bool) -> (Re
     }
 }
 
+/// Builds the chevron `IconButton` for a column bar or inline group header.
+pub(in crate::docking) fn chevron_button(
+    edge: DockEdge,
+    arrow: ColumnArrow,
+    expanded: bool,
+    rtl: bool,
+    words: &DockWords,
+) -> IconButton<'static> {
+    let chevrons = crate::collapse::chevrons(points_right(edge, arrow.towards_edge(expanded), rtl));
+    IconButton::new(chevrons).size(ControlSize::Sm).variant(Variant::Custom(COLLAPSE)).label(arrow.name(words, expanded))
+}
+
 /// Paints the chevron part of the `expanded` or collapsed column whose double arrow is `arrow`: a small ghost button
 /// with the double chevron pointing where the column goes, named for what a click does.
 pub(in crate::docking) fn paint_chevron(ui: &mut PaintUi<'_>, edge: DockEdge, arrow: ColumnArrow, expanded: bool, rtl: bool, words: &DockWords) {
-    let chevrons = crate::collapse::chevrons(points_right(edge, arrow.towards_edge(expanded), rtl));
-    ui.face(CHEVRON, IconButton::new(chevrons).size(ControlSize::Sm).variant(Variant::Custom(COLLAPSE)).label(arrow.name(words, expanded)));
+    ui.face(CHEVRON, chevron_button(edge, arrow, expanded, rtl, words));
 }
 
 /// The chevron's node.

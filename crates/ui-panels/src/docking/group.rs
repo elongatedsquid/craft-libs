@@ -2,7 +2,7 @@
 //! button, over the body of the active panel. The band and the button are the group's own parts.
 
 use super::commands::DockCommands;
-use super::dock_column::{CHEVRON, ColumnArrow, describe_chevron, paint_chevron};
+use super::dock_column::{ColumnArrow, chevron_button};
 use super::drop::{self, DragUnit, start_group_drag};
 use super::panels::{HeaderPlace, HeaderShare};
 use super::targets::{DockSizes, DockSpot, DockTargets, ZoneRule};
@@ -412,6 +412,7 @@ struct Reported {
     toggle_minimized: bool,
     float: bool,
     collapse: bool,
+    collapse_rect: Option<Rect>,
     torn_off: Option<TornOff<PanelKey>>,
     drag_started: bool,
     /// A drag started on the strip's empty room, which `finish` starts as a drag of the group.
@@ -738,15 +739,6 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
         if self.float_button { cx.tokens.space.gap.item + cx.face(Self::float_face(cx.words::<DockWords>().float_panel.clone())).x } else { 0.0 }
     }
 
-    /// The room the inline column collapse chevron takes at the trailing end of the header, with the gap before it.
-    fn collapse_room(&self, cx: &MeasureCx<'_, Self>) -> f32 {
-        if self.collapse_button.is_some() {
-            cx.tokens.space.gap.item + cx.tokens.size.control.sm.min(cx.tokens.size.panel_header)
-        } else {
-            0.0
-        }
-    }
-
     /// The least room the strip takes to show the shown tab's first letters: the tab as the strip builds it (icon,
     /// count, mark and close button) with only those letters of its title, and beside other tabs the overflow
     /// button, which is as wide as the tab is high.
@@ -837,8 +829,6 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
         let gap = cx.tokens.space.gap.item;
         let close_room = self.close_room(cx);
         let (close_slot, flow) = flow.take_end(close_room);
-        let collapse_room = self.collapse_room(cx);
-        let (collapse_slot, flow) = flow.take_start(collapse_room);
         let slot = flow.rect();
         // The band takes what the slot leaves past the trailing buttons, which a narrowed header takes from the band.
         let edge = self.menu_edge();
@@ -855,16 +845,6 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
             let top = if plain { slot.top() } else { slot.center().y - height / 2.0 };
             Rect::from_min_size(egui::Pos2::new(end.left(), top), Vec2::new(end.width(), height))
         };
-        if let Some((_, arrow)) = self.collapse_button {
-            let width = (collapse_room - gap).max(0.0);
-            let start = craft_behavior::Flow::new(collapse_slot, cx.flow.is_rtl()).take_start(width).0;
-            let button = square(start);
-            let _ = cx
-                .header_part(HeaderEdge::End, CHEVRON, button)
-                .sense(Sense::CLICK | Sense::FOCUS)
-                .focusable()
-                .tooltip(arrow.name(&words, true));
-        }
         // A trailing panel menu button takes the end, past the gap before it (none where the band takes that gap); the
         // Float button the room before it.
         let (menu, rest) = rest.take_end((menu_room - self.menu_gap(cx.tokens)).max(0.0));
@@ -913,14 +893,9 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
     fn access(&self, access: &mut Access, cx: &Cx<'_, Self>) {
         let words = cx.words::<DockWords>();
         // AccessKit traverses these sibling nodes in emission order.
-        let parts = if self.menu_edge() == HeaderEdge::Start { [MENU, GRIP, FLOAT, CHEVRON, CLOSE] } else { [GRIP, FLOAT, MENU, CHEVRON, CLOSE] };
+        let parts = if self.menu_edge() == HeaderEdge::Start { [MENU, GRIP, FLOAT, CLOSE] } else { [GRIP, FLOAT, MENU, CLOSE] };
         for part in parts.into_iter().filter(|part| cx.part_if_declared(*part).is_some()) {
             match part {
-                CHEVRON => {
-                    if let Some((_, arrow)) = self.collapse_button {
-                        describe_chevron(access, &arrow.name(&words, true));
-                    }
-                }
                 GRIP => {
                     let node = access.node(GRIP, Role::BUTTON);
                     node.name = Name::Text(words.move_group.fill(&[]));
@@ -998,6 +973,11 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
     /// The Float and panel menu buttons, over the header's band, and the group's frame, over the tabs and the body so
     /// the strip's tabs meet it. The current group's outline goes over the body, so no surface the panel paints hides it.
     fn paint_over(&mut self, ui: &mut PaintUi<'_>, cx: &Cx<'_, Self>) {
+        if let Some(slot) = self.reported.collapse_rect {
+            let inset_y = 4.0_f32.min((slot.height() - 2.0).max(0.0) * 0.5);
+            let inset = Rect::from_min_max(Pos2::new(slot.left(), slot.top() + inset_y), Pos2::new(slot.right(), slot.bottom() - inset_y));
+            ui.draw().edge_rule(crate::style::RuleKind::Divider, inset, crate::primitives::RectSide::end(cx.flow.is_rtl()));
+        }
         if self.header_grip_marks
             && let Some(grip) = cx.part_if_declared(GRIP)
         {
@@ -1011,8 +991,10 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
                 if let Some((ov, _)) = self.reported.overflow {
                     right = right.min(ov.left());
                 }
-                let left = cx.part_if_declared(CHEVRON).map_or(grip.rect.left(), |chev| chev.rect.right());
-                Rect::from_min_max(Pos2::new(left, strip.top()), Pos2::new(right, strip.bottom()))
+                if let Some(slot) = self.reported.collapse_rect {
+                    right = right.min(slot.left());
+                }
+                Rect::from_min_max(Pos2::new(grip.rect.left(), strip.top()), Pos2::new(right, strip.bottom()))
             } else {
                 let mut left = strip.left();
                 if let Some(max_right) = self.reported.tabs.iter().map(|(_, r, _)| r.right()).reduce(f32::max) {
@@ -1021,8 +1003,10 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
                 if let Some((ov, _)) = self.reported.overflow {
                     left = left.max(ov.right());
                 }
-                let right = cx.part_if_declared(CHEVRON).map_or(grip.rect.right(), |chev| chev.rect.left());
-                Rect::from_min_max(Pos2::new(left, strip.top()), Pos2::new(right, strip.bottom()))
+                if let Some(slot) = self.reported.collapse_rect {
+                    left = left.max(slot.right());
+                }
+                Rect::from_min_max(Pos2::new(left, strip.top()), Pos2::new(grip.rect.right(), strip.bottom()))
             };
             if empty.width() >= 24.0 {
                 cx.style.grip_marks.paint_in(ui, empty);
@@ -1033,9 +1017,6 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
         }
         if cx.part_if_declared(MENU).is_some() {
             ui.face(MENU, self.menu_face(cx.words::<DockWords>().panel_menu.clone()));
-        }
-        if let Some((edge, arrow)) = self.collapse_button.filter(|_| cx.part_if_declared(CHEVRON).is_some()) {
-            paint_chevron(ui, edge, arrow, true, cx.flow.is_rtl(), &cx.words::<DockWords>());
         }
         if let Some(panel) = self.centered_close().filter(|_| cx.part_if_declared(CLOSE).is_some()) {
             ui.face(CLOSE, Self::close_face(panel, &cx.words::<DockWords>()));
@@ -1100,7 +1081,6 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
             focus::request(&cx.core.ctx, FocusTarget::Part(cx.core.id, GRIP.into()));
         }
         self.reported.float |= cx.part_activated(FLOAT).is_some();
-        self.reported.collapse |= self.collapse_button.is_some() && cx.part_activated(CHEVRON).is_some();
         if let Some(grip) = cx.part_if_declared(GRIP).map(|grip| grip.press) {
             self.reported.toggle_minimized |= grip.double_pressed();
             if self.movable && matches!(grip.phase, PressPhase::DragStart { .. }) {
@@ -1193,13 +1173,12 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
     fn header_parts(&self, cx: &MeasureCx<'_, Self>) -> HeaderParts {
         let menu = self.menu_room(cx);
         let float = self.float_room(cx);
-        let collapse = self.collapse_room(cx);
         let close = self.close_room(cx);
         let (band, least) = self.band_widths(cx.tokens);
         if self.menu_edge() == HeaderEdge::Start {
-            return HeaderParts::NONE.start(menu).end(band + float + collapse + close);
+            return HeaderParts::NONE.start(menu).end(band + float + close);
         }
-        let button = menu + float + collapse + close;
+        let button = menu + float + close;
         let parts = HeaderParts::NONE.end(band + button);
         if self.titled {
             return parts;
@@ -1416,6 +1395,39 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
         if let Some((strip, tabs, overflow)) = &strip {
             self.reported.tabs = tabs.iter().map(|(key, rect)| (*key, *rect, crate::contract::item_node_in(ui.ctx(), *strip, key))).collect();
             self.reported.overflow = *overflow;
+        }
+        if let Some((edge, arrow)) = self.collapse_button {
+            let mut after_tabs = if rtl { first_row.right() } else { first_row.left() };
+            if rtl {
+                if let Some(min_left) = self.reported.tabs.iter().map(|(_, r, _)| r.left()).reduce(f32::min) {
+                    after_tabs = after_tabs.min(min_left);
+                }
+                if let Some((ov, _)) = self.reported.overflow {
+                    after_tabs = after_tabs.min(ov.left());
+                }
+            } else {
+                if let Some(max_right) = self.reported.tabs.iter().map(|(_, r, _)| r.right()).reduce(f32::max) {
+                    after_tabs = after_tabs.max(max_right);
+                }
+                if let Some((ov, _)) = self.reported.overflow {
+                    after_tabs = after_tabs.max(ov.right());
+                }
+            }
+            let slot = if rtl {
+                Rect::from_min_size(Pos2::new(after_tabs - line, first_row.top()), Vec2::splat(line))
+            } else {
+                Rect::from_min_size(Pos2::new(after_tabs, first_row.top()), Vec2::splat(line))
+            };
+            if slot.left() >= first_row.left() && slot.right() <= first_row.right() {
+                let words = cx.words::<DockWords>();
+                let btn = chevron_button(edge, arrow, true, rtl, &words).tooltip(arrow.name(&words, true));
+                let side = env.tokens.size.control.sm.min(line);
+                let btn_rect = Rect::from_center_size(slot.center(), Vec2::splat(side));
+                if crate::contract::clicked(&btn.show_at(ui, btn_rect)) {
+                    self.reported.collapse = true;
+                }
+                self.reported.collapse_rect = Some(slot);
+            }
         }
         let size = self.size;
         // The tab menu is the shown panel's, as its rows reach the group's command scope: a context request on a tab
