@@ -179,6 +179,19 @@ struct CloseGlyph {
     hover: StyleColor,
 }
 
+/// A compact square close chip for [`PanelTabLook::Divided`] tabs: a small centered square whose hover fill stays
+/// distinct from both the selected tab's panel surface and an inactive hovered tab's hover surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CloseChip {
+    glyph: f32,
+    radius: egui::CornerRadius,
+    rest_ink: StyleColor,
+    hover_ink: StyleColor,
+    hover_active: StyleColor,
+    hover_inactive: StyleColor,
+    pressed: StyleColor,
+}
+
 /// The look of a tab.
 #[derive(Clone, Debug, PartialEq, ComponentStyle)]
 #[non_exhaustive]
@@ -216,6 +229,8 @@ pub struct TabStyle {
     close_side: CloseSide,
     /// The close glyph under [`TabCloseLook::Glyph`]; none for the icon button.
     close_glyph: Option<CloseGlyph>,
+    /// Compact centered close chip for [`PanelTabLook::Divided`] when not using [`TabCloseLook::Glyph`].
+    close_chip: Option<CloseChip>,
     sizes: Sizes,
     /// Document tabs in [`DocumentTabLook::Shrinking`](super::DocumentTabLook::Shrinking): a name capped at
     /// `MAX_NAME_DIGITS` digits' width, a readable prefix at their least, and the marker dot for a modified tab.
@@ -483,8 +498,12 @@ impl<'a> Tab<'a> {
         {
             let at_start = self.close_before_title || style.close_side == if rtl { CloseSide::Right } else { CloseSide::Left };
             let (slot, rest) = if at_start { flow.take_start(sizes.close_box) } else { flow.take_end(sizes.close_box) };
-            // The glyph takes clicks in a square of the button's width, not the content's whole height.
-            close = Some(if style.close_glyph.is_some() { Rect::from_center_size(slot.center(), Vec2::splat(sizes.close_box)) } else { slot });
+            // The glyph and divided close chip take clicks in a compact square, not the tab's whole height.
+            close = Some(if style.close_glyph.is_some() || style.close_chip.is_some() {
+                Rect::from_center_size(slot.center(), Vec2::splat(sizes.close_box))
+            } else {
+                slot
+            });
             flow = if at_start { rest.take_start(sizes.gap).1 } else { rest.take_end(sizes.gap).1 };
         }
         flow = flow.take_end(sizes.tail).1;
@@ -712,6 +731,15 @@ impl Component for Tab<'_> {
                 rest: c(colors.text.muted),
                 hover: c(colors.text.normal),
             }),
+            close_chip: (divided_panel && cx.env::<TabCloseLook>() != TabCloseLook::Glyph).then(|| CloseChip {
+                glyph: size.icon.sm,
+                radius: UiTokens::corner(tokens.shape.radius.sm),
+                rest_ink: c(colors.text.muted),
+                hover_ink: c(colors.text.normal),
+                hover_active: c(colors.state.hover),
+                hover_inactive: c(colors.state.pressed),
+                pressed: c(colors.state.pressed),
+            }),
             sizes,
             shrinking,
             clips: key.kind == TabKind::Panel && key.panel_look.clips_label(),
@@ -926,6 +954,19 @@ impl Component for Tab<'_> {
             let mut glyph = IconSpec::from(IconId::new("close"));
             glyph.color = Some(if cx.part_if_declared(CLOSE).is_some_and(|result| result.hovered) { hover } else { rest });
             ui.draw().icon(Rect::from_center_size(at.center(), Vec2::splat(side)), &glyph);
+        } else if let (Some(at), Some(chip)) = (placed.close, style.close_chip) {
+            let close_part = cx.part_if_declared(CLOSE);
+            let hovered = close_part.is_some_and(|result| result.hovered);
+            let pressed = close_part.is_some_and(|result| result.press.captured);
+            if pressed {
+                ui.draw().fill(&PaintShape::Rect(at, chip.radius), chip.pressed);
+            } else if hovered {
+                let fill = if selected { chip.hover_active } else { chip.hover_inactive };
+                ui.draw().fill(&PaintShape::Rect(at, chip.radius), fill);
+            }
+            let mut glyph = IconSpec::from(IconId::new("close"));
+            glyph.color = Some(if hovered || pressed { chip.hover_ink } else { chip.rest_ink });
+            ui.draw().icon(Rect::from_center_size(at.center(), Vec2::splat(chip.glyph)), &glyph);
         } else if placed.close.is_some() {
             let words = cx.words::<TabWords>();
             let name = match &self.close_label {
