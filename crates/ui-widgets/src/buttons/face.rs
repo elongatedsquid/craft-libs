@@ -440,7 +440,7 @@ pub(super) fn on_surface(cx: &StyleCx<'_>, off: &VariantParts, on: &VariantParts
     if look.kind.is_some() {
         look = look.kind_on(SurfaceKind::Pressed);
     }
-    look.fill = off.fill.clone().on(on.fill.off);
+    look.fill = look.fill.on(on.fill.off);
     look.border = off.edge.clone().map(|edge| edge.on(on.edge.as_ref().map_or(on.fill.off, |edge| edge.off)));
     look
 }
