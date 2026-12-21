@@ -15,7 +15,7 @@ use crate::notices::tone_icon;
 use crate::primitives::{ContentPainterCx, DocText, Draw, IconSpec, PaintShape, RectSide, RuleKind, Span, StrokeWidth, TextRun, Wrap};
 use crate::style::{DataColor, Flags, GlyphRole, Ink, State, StateMix, StateSet, StyleColor};
 use craft_behavior::{Flow, IconId, Mixed, PartRef};
-use craft_theme::{ControlSize, Rgba, Stateful, States, over};
+use craft_theme::{Rgba, Stateful, States, over};
 use egui::{CornerRadius, Pos2, Rect, Vec2};
 
 impl ListRow<'_> {
@@ -123,7 +123,7 @@ impl ListRow<'_> {
                         ToggleState::Mixed => Mixed::Mixed,
                         state => Mixed::Same(state == ToggleState::On),
                     };
-                    ui.face(part, Checkbox::new(Bind::given(value)).size(ControlSize::Sm));
+                    ui.face(part, Checkbox::new(Bind::given(value)));
                 }
                 ToggleFace::Icons { on, off } => {
                     if toggle.outlined_off && toggle.state == ToggleState::Off {
