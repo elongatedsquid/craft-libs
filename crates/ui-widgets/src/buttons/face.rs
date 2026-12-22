@@ -385,14 +385,15 @@ pub(super) fn metrics_of(cx: &StyleCx<'_>, parts: &VariantParts, arrangement: Ar
 /// The surface of a button from its variant: raised unless flat (ghost, or a custom look with no fill or edge at
 /// rest), the variant's fill and edge.
 pub(super) fn surface(cx: &StyleCx<'_>, parts: &VariantParts) -> SurfaceLook {
-    let fill = if cx.env::<super::OutlineButtonFill>() == super::OutlineButtonFill::Control
+    let (fill, edge_override) = if cx.env::<super::OutlineButtonFill>() == super::OutlineButtonFill::Control
         && matches!(cx.variant, Variant::Look { emphasis: Emphasis::Outline, tone: Tone::Neutral, .. })
     {
         let c = &cx.tokens.color;
         let off = States::new(cx.color(c.surface.control), cx.color(c.state.hover), cx.color(c.state.pressed), cx.color(Rgba::TRANSPARENT));
-        parts.fill.clone().off(off)
+        let edge_off = States::new(cx.color(c.line.control_edge), cx.color(c.line.button_edge), cx.color(c.line.button_edge), cx.color(c.line.divider));
+        (parts.fill.clone().off(off), Some(Stateful::new(cx.color(c.line.control_edge)).off(edge_off)))
     } else {
-        parts.fill.clone()
+        (parts.fill.clone(), None)
     };
     let mut look = SurfaceLook::new(fill).radius(parts.radius);
     let variant = cx.variant.resolve(cx.tokens);
@@ -409,7 +410,7 @@ pub(super) fn surface(cx: &StyleCx<'_>, parts: &VariantParts) -> SurfaceLook {
     // keeps its tone ring, which is the variant's identity, and so does every other variant.
     let kind_edge = matches!(cx.variant, Variant::Look { emphasis: Emphasis::Filled, .. })
         || matches!(cx.variant, Variant::Look { emphasis: Emphasis::Outline, tone: Tone::Neutral, .. });
-    match parts.edge.clone() {
+    match edge_override.or_else(|| parts.edge.clone()) {
         Some(edge) if kind_edge && !flat => look.border(cx.kind_edge(SurfaceKind::Raised, edge), cx.tokens.stroke.thin).border_replaces_edge(),
         Some(edge) => look.border(edge, cx.tokens.stroke.thin).border_replaces_edge(),
         None => look.border_replaces_edge(),
@@ -441,7 +442,7 @@ pub(super) fn on_surface(cx: &StyleCx<'_>, off: &VariantParts, on: &VariantParts
         look = look.kind_on(SurfaceKind::Pressed);
     }
     look.fill = look.fill.on(on.fill.off);
-    look.border = off.edge.clone().map(|edge| edge.on(on.edge.as_ref().map_or(on.fill.off, |edge| edge.off)));
+    look.border = look.border.map(|edge| edge.on(on.edge.as_ref().map_or(on.fill.off, |edge| edge.off)));
     look
 }
 
