@@ -1,8 +1,8 @@
 //! `Progress`: a horizontal bar, filled by a fraction or moving a segment while the extent is unknown.
 
 use crate::contract::{Access, Animate as _, Common, Component, Cx, MeasureCx, Numeric, PaintUi, Role, Styled as _, WordSetCx as _};
-use crate::primitives::PaintShape;
-use crate::style::{ComponentStyle, Flags, StyleColor, StyleCx, SurfaceKind, SurfaceLook, TrackLook};
+use crate::primitives::{PaintShape, TextRun};
+use crate::style::{ComponentStyle, Flags, StyleColor, StyleCx, SurfaceKind, SurfaceLook, TrackLook, TypeRole};
 use craft_behavior::{Flow, Metrics, Sense};
 use craft_theme::variant::{Emphasis, Tone, disabled_solid};
 use craft_theme::{Rgba, Stateful, Variant, ensure_contrast, non_text_contrast_min};
@@ -23,6 +23,18 @@ const THICKNESS_IN_GROOVES: f32 = 2.0;
 const DASH: f32 = 2.0;
 const DASH_GAP: f32 = 1.0;
 
+/// How [`Progress`] renders: a slim pill track (default) or a thick control-height bar with its label centered inside.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, crate::runtime::env::EnvValue, crate::contract::MemoProps)]
+#[env(style)]
+#[non_exhaustive]
+pub enum ProgressLook {
+    /// Slim pill track (`2 × size.groove`, default).
+    #[default]
+    Thin,
+    /// Thick control-height bar (`control.height`, rounded control corners) with the label centered inside.
+    Thick,
+}
+
 /// The style of a progress bar.
 #[derive(Clone, Debug, PartialEq, ComponentStyle)]
 #[style(variants = [Variant::look(Emphasis::Solid, Tone::Accent), Variant::look(Emphasis::Solid, Tone::Good), Variant::look(Emphasis::Solid, Tone::Warn), Variant::DANGER])]
@@ -33,10 +45,14 @@ pub struct ProgressStyle {
     /// The track: a sunken surface, its edge the control edge on a flat theme.
     bar: SurfaceLook,
     thickness: f32,
-    /// The filled part: the solid fill of the variant's tone.
+    /// The filled part: the solid fill of the variant's tone, or soft fill under [`ProgressLook::Thick`].
     fill: Stateful<StyleColor>,
     radius: CornerRadius,
     length: f32,
+    /// Whether the component's label is drawn centered inside the bar.
+    label_inside: bool,
+    /// Text color used when `label_inside` is `true`.
+    text: StyleColor,
 }
 
 /// What a bar shows.
@@ -146,14 +162,31 @@ impl Component for Progress {
     type Output = Response;
 
     fn style(cx: &StyleCx<'_>, _: ProgressStyleKey) -> ProgressStyle {
-        let radius = crate::style::UiTokens::corner(cx.tokens.shape.radius.pill);
+        let thick = cx.env::<ProgressLook>() == ProgressLook::Thick;
+        let radius = if thick {
+            crate::style::UiTokens::corner(cx.tokens.shape.radius.control)
+        } else {
+            crate::style::UiTokens::corner(cx.tokens.shape.radius.pill)
+        };
+        let thickness = if thick { cx.control().height } else { cx.tokens.size.groove * THICKNESS_IN_GROOVES };
+        let fill = if thick {
+            let tone = match cx.variant {
+                Variant::Look { tone, .. } => tone,
+                _ => Tone::Accent,
+            };
+            cx.with_variant(Variant::look(Emphasis::Soft, tone)).variant_look().fill
+        } else {
+            bar_fill(cx)
+        };
         ProgressStyle {
             metrics: Metrics::new(),
             bar: bar_well(cx, radius),
-            thickness: cx.tokens.size.groove * THICKNESS_IN_GROOVES,
-            fill: bar_fill(cx),
+            thickness,
+            fill,
             radius,
             length: cx.tokens.size.length.track,
+            label_inside: thick,
+            text: cx.color(cx.tokens.color.text.normal),
         }
     }
 
@@ -206,6 +239,15 @@ impl Component for Progress {
             if span.width() > 0.0 {
                 draw.fill(&PaintShape::Rect(span, cx.style.radius), color);
             }
+        }
+        if cx.style.label_inside && !cx.resolved.label.is_empty() {
+            let run = TextRun::new(cx.resolved.label).role(TypeRole::Body).color(cx.style.text);
+            let layout = draw.layout(&run, (inside.width() - 8.0).max(0.0));
+            let pos = egui::pos2(
+                inside.center().x - layout.size().x / 2.0,
+                inside.center().y - layout.size().y / 2.0,
+            );
+            draw.galley(pos, &layout);
         }
     }
 
