@@ -2032,7 +2032,15 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                     for (entry, height) in entries.iter().zip(&heights) {
                         let section = Rect::from_min_size(Pos2::new(rect.left(), top), Vec2::new(rect.width(), *height));
                         top += height;
-                        let look = Look { id: None, minimized: !entry.open, section: Some(entry.open), in_window: false, flyout: false, bare: false, collapse: None };
+                        let look = Look {
+                            id: None,
+                            minimized: !entry.open,
+                            section: Some(entry.open),
+                            in_window: false,
+                            flyout: false,
+                            bare: false,
+                            collapse: None,
+                        };
                         self.group(ui, inner, std::slice::from_ref(&entry.panel), 0, look, GroupAt::Show(section));
                     }
                 });
@@ -3158,7 +3166,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         let bare = in_window && self.bare_rail(ui, column, width);
         let mut height = 0.0;
         for group in &column.groups {
-            let look = Look { id: None, minimized: group.minimized, section: None, in_window, flyout: false, bare };
+            let look = Look { id: None, minimized: group.minimized, section: None, in_window, flyout: false, bare, collapse: None };
             height += self.group(ui, body, &group.panels, group.active, look, GroupAt::Measure(width)).unwrap_or(0.0);
         }
         if bare { height } else { height.max(stacked_height(column, &spec, &scene.sizes)) }

@@ -131,6 +131,30 @@ fn label_roles(key: &TabStyleKey, strong: bool, title_width: super::TabTitleWidt
     (role, idle_role)
 }
 
+/// The height of a tab from its kind, size flag, tokens and environment.
+///
+/// A ribbon tab is a bar's tab, its label in the middle of the old ribbon's 28-point strip (compact sizes) and
+/// padded by an item and a tight gap on each side (10 points in the compact sizes, as the old ribbon padded them).
+fn tab_height(cx: &StyleCx<'_>, key: &TabStyleKey, role: TypeRole) -> f32 {
+    let tokens = cx.tokens;
+    let (space, size, stroke) = (&tokens.space, &tokens.size, &tokens.stroke);
+    if key.kind == TabKind::Ribbon {
+        size.bar.tab + space.gap.tight
+    } else if key.kind.text_only() {
+        tokens.typography.get(role).line_height + space.gap.tight + stroke.thick
+    } else if key.kind == TabKind::Filled {
+        size.control.sm
+    } else if key.large {
+        size.bar.tab_large
+    } else if key.kind == TabKind::Panel {
+        size.panel_header
+    } else if key.kind == TabKind::Document {
+        cx.env::<super::DocumentTabHeight>().resolve(tokens, cx.env::<super::DocumentTabLook>())
+    } else {
+        size.bar.tab
+    }
+}
+
 /// The padding on each side of a tab's contents: a ribbon tab's, an even text tab's segment pad, none for another
 /// text tab, and the control pad twice over for the others.
 fn side_pad(tokens: &UiTokens, ribbon: bool, even: bool, text_only: bool) -> f32 {
@@ -604,23 +628,7 @@ impl Component for Tab<'_> {
         let accent_text = text_look == super::TextTabLook::Accent;
         let (role, idle_role) = label_roles(&key, strong, cx.env::<super::TabTitleWidth>(), text_look.semibold_shown());
         let line = |role: TypeRole| tokens.typography.get(role).line_height;
-        // A ribbon tab is a bar's tab, its label in the middle of the old ribbon's 28-point strip (compact sizes) and
-        // padded by an item and a tight gap on each side (10 points in the compact sizes, as the old ribbon padded them).
-        let height = if ribbon {
-            size.bar.tab + space.gap.tight
-        } else if text_only {
-            line(role) + space.gap.tight + stroke.thick
-        } else if filled {
-            size.control.sm
-        } else if key.large {
-            size.bar.tab_large
-        } else if key.kind == TabKind::Panel {
-            size.panel_header
-        } else if key.kind == TabKind::Document {
-            cx.env::<super::DocumentTabHeight>().resolve(tokens, cx.env::<super::DocumentTabLook>())
-        } else {
-            size.bar.tab
-        };
+        let height = tab_height(cx, &key, role);
         let even = text_only && !ribbon && key.width == super::TabWidth::Even;
         let pad_x = side_pad(tokens, ribbon, even, text_only);
         let panel = colors.surface.panel;
