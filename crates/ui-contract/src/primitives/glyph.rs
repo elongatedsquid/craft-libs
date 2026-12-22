@@ -11,7 +11,7 @@ const TICK: [(f32, f32); 3] = [(0.22, 0.52), (0.42, 0.72), (0.78, 0.30)];
 const DASH: f32 = 0.5;
 
 /// The radius of the radio dot, as a share of the mark's side.
-const DOT_RADIUS: f32 = 0.18;
+const DOT_RADIUS: f32 = 0.25;
 
 /// The radius of the radio ring, as a share of the mark's side.
 const RING_RADIUS: f32 = 0.38;
@@ -33,7 +33,13 @@ pub fn dash(mark: Rect) -> PaintShape {
 /// The radio dot at `center` in a mark `side` points wide; fill it.
 #[doc(hidden)]
 pub fn dot(center: Pos2, side: f32) -> PaintShape {
-    PaintShape::Circle(center, side * DOT_RADIUS)
+    dot_ratio(center, side, DOT_RADIUS)
+}
+
+/// A radio dot at `center` in a mark `side` points wide with radius `side * ratio`; fill it.
+#[doc(hidden)]
+pub fn dot_ratio(center: Pos2, side: f32, ratio: f32) -> PaintShape {
+    PaintShape::Circle(center, side * ratio)
 }
 
 /// The empty ring of a radio mark that is not the choice, at `center` in a mark `side` points wide; stroke it.

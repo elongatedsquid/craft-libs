@@ -30,6 +30,24 @@ impl ToggleState {
     }
 }
 
+/// The control size used for [`ToggleFace::Check`] cells in list and table rows. An app sets it once at its root
+/// (`RootEnv::values`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, crate::contract::MemoProps)]
+#[non_exhaustive]
+pub enum ToggleCheckSize {
+    /// Small checkbox (`ControlSize::Sm`).
+    #[default]
+    Small,
+    /// Medium checkbox (`ControlSize::Md`), matching standard form checkboxes.
+    Medium,
+}
+
+impl crate::runtime::env::EnvValue for ToggleCheckSize {
+    fn root() -> Self {
+        ToggleCheckSize::Small
+    }
+}
+
 /// How a toggle cell draws its state.
 #[derive(Clone, Debug, PartialEq, crate::contract::MemoProps)]
 #[non_exhaustive]

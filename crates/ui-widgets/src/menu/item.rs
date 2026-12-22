@@ -209,11 +209,15 @@ pub struct MenuItemStyle {
     submenu_gap: f32,
     /// The shortcut reads in the label's type, not the `Kbd`'s own caption: [`MenuShortcutType::Label`].
     shortcut_in_label_type: bool,
-    /// Checkbox well matching [`Checkbox`](crate::choice::Checkbox) across the rest of the GUI.
+    /// How check and radio marks are drawn: [`MenuMarkLook::Glyph`] (default) or [`MenuMarkLook::Control`].
+    mark_look: MenuMarkLook,
+    /// Radius of the radio dot as a share of the indicator's diameter.
+    radio_dot_ratio: f32,
+    /// Checkbox well matching [`Checkbox`](crate::choice::Checkbox) when [`MenuMarkLook::Control`] is active.
     check_well: SurfaceLook,
-    /// Radio well matching [`Radio`](crate::choice::Radio) across the rest of the GUI.
+    /// Radio well matching [`Radio`](crate::choice::Radio) when [`MenuMarkLook::Control`] is active.
     radio_well: SurfaceLook,
-    /// Check / dash / radio dot mark ink matching choice controls.
+    /// Check / dash / radio dot mark ink matching choice controls when [`MenuMarkLook::Control`] is active.
     choice_mark: craft_theme::Stateful<crate::style::StyleColor>,
 }
 
@@ -369,6 +373,20 @@ pub enum MenuShortcutType {
     Caption,
     /// In the row label's type, as a native menu's shortcut reads. FilmCraft's.
     Label,
+}
+
+/// How check and radio marks in menu rows are drawn. An app sets it once at its root (`RootEnv::values`); it holds for
+/// every menu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, crate::runtime::env::EnvValue, crate::contract::MemoProps)]
+#[env(style)]
+#[non_exhaustive]
+pub enum MenuMarkLook {
+    /// Bare check, dash, dot, and ring glyphs in the row's ink.
+    #[default]
+    Glyph,
+    /// Full [`Checkbox`](crate::choice::Checkbox) and [`Radio`](crate::choice::Radio) wells (including visible
+    /// unchecked boxes) matching form controls.
+    Control,
 }
 
 /// A row of a menu: a label, an optional icon, a check or radio mark, shortcut text and a detail line under the label.
@@ -749,6 +767,8 @@ impl Component for MenuItem<'_> {
             shortcut_gap: tokens.space.gap.section,
             submenu_gap: tokens.space.gap.tight,
             shortcut_in_label_type: cx.env::<MenuShortcutType>() == MenuShortcutType::Label,
+            mark_look: cx.env::<MenuMarkLook>(),
+            radio_dot_ratio: cx.env::<crate::choice::RadioDotSize>().ratio(),
             check_well: crate::choice::indicator(cx, cx.surface(crate::style::SurfaceKind::Well).radius),
             radio_well: crate::choice::indicator(cx, egui::CornerRadius::from(control.icon / 2.0)),
             choice_mark: crate::choice::mark(cx),
@@ -959,38 +979,59 @@ impl Component for MenuItem<'_> {
         // A mark takes the lead column's first slot, an icon its last: the same slot unless a row of the level has both.
         if columns.lead > 0.0 {
             let square = Rect::from_center_size(Flow::new(placed.lead, rtl).take_start(side).0.center(), Vec2::splat(side));
-            // One mark per row: a checked/radio row paints the same Checkbox / Radio well as the rest of the GUI
-            // (including visible unchecked boxes), winning over a swatch when checked.
-            match (mark, self.swatch) {
-                (Some(Mark::Radio(on)), _) => {
-                    let mut mark_state = *cx.state();
-                    mark_state.flags.set(Flags::CHECKED, on);
-                    mark_state.t.on = if on { 1.0 } else { 0.0 };
-                    draw.surface_look(square, &cx.style.radio_well, &mark_state);
-                    if on {
-                        draw.fill(&glyph::dot(square.center(), side), mark_state.resolve(&cx.style.choice_mark));
+            match cx.style.mark_look {
+                MenuMarkLook::Glyph => {
+                    // One mark per row: a checked row's check wins over its swatch, which the swatch painter every
+                    // icon swatch uses draws otherwise.
+                    match (mark, self.swatch) {
+                        (Some(Mark::Radio(true)), _) => {
+                            draw.fill(&glyph::dot_ratio(square.center(), side, cx.style.radio_dot_ratio), ink);
+                        }
+                        (Some(Mark::Check(MarkState::On)), _) => draw.stroke(&glyph::check(square), StrokeWidth::Medium, ink),
+                        (Some(Mark::Check(MarkState::Mixed)), _) => draw.stroke(&glyph::dash(square), StrokeWidth::Medium, ink),
+                        (_, Some(color)) => draw.icon(square, &IconSpec::swatch(color)),
+                        (Some(Mark::Radio(false)), None) => draw.stroke(&glyph::ring(square.center(), side), StrokeWidth::Thin, ink),
+                        _ => {}
                     }
                 }
-                (Some(Mark::Check(check_state)), None)
-                | (Some(Mark::Check(check_state @ (MarkState::On | MarkState::Mixed))), Some(_)) => {
-                    let is_on = matches!(check_state, MarkState::On | MarkState::Mixed);
-                    let mut mark_state = *cx.state();
-                    mark_state.flags.set(Flags::CHECKED, is_on);
-                    mark_state.flags.set(Flags::MIXED, check_state == MarkState::Mixed);
-                    mark_state.t.on = if is_on { 1.0 } else { 0.0 };
-                    draw.surface_look(square, &cx.style.check_well, &mark_state);
-                    match check_state {
-                        MarkState::On => {
-                            draw.stroke(&glyph::check(square), StrokeWidth::Medium, mark_state.resolve(&cx.style.choice_mark));
+                MenuMarkLook::Control => {
+                    // Paint the same Checkbox / Radio well as the rest of the GUI (including visible unchecked boxes),
+                    // winning over a swatch when checked.
+                    match (mark, self.swatch) {
+                        (Some(Mark::Radio(on)), _) => {
+                            let mut mark_state = *cx.state();
+                            mark_state.flags.set(Flags::CHECKED, on);
+                            mark_state.t.on = if on { 1.0 } else { 0.0 };
+                            draw.surface_look(square, &cx.style.radio_well, &mark_state);
+                            if on {
+                                draw.fill(
+                                    &glyph::dot_ratio(square.center(), side, cx.style.radio_dot_ratio),
+                                    mark_state.resolve(&cx.style.choice_mark),
+                                );
+                            }
                         }
-                        MarkState::Mixed => {
-                            draw.stroke(&glyph::dash(square), StrokeWidth::Medium, mark_state.resolve(&cx.style.choice_mark));
+                        (Some(Mark::Check(check_state)), None)
+                        | (Some(Mark::Check(check_state @ (MarkState::On | MarkState::Mixed))), Some(_)) => {
+                            let is_on = matches!(check_state, MarkState::On | MarkState::Mixed);
+                            let mut mark_state = *cx.state();
+                            mark_state.flags.set(Flags::CHECKED, is_on);
+                            mark_state.flags.set(Flags::MIXED, check_state == MarkState::Mixed);
+                            mark_state.t.on = if is_on { 1.0 } else { 0.0 };
+                            draw.surface_look(square, &cx.style.check_well, &mark_state);
+                            match check_state {
+                                MarkState::On => {
+                                    draw.stroke(&glyph::check(square), StrokeWidth::Medium, mark_state.resolve(&cx.style.choice_mark));
+                                }
+                                MarkState::Mixed => {
+                                    draw.stroke(&glyph::dash(square), StrokeWidth::Medium, mark_state.resolve(&cx.style.choice_mark));
+                                }
+                                MarkState::Off => {}
+                            }
                         }
-                        MarkState::Off => {}
+                        (_, Some(color)) => draw.icon(square, &IconSpec::swatch(color)),
+                        _ => {}
                     }
                 }
-                (_, Some(color)) => draw.icon(square, &IconSpec::swatch(color)),
-                _ => {}
             }
         }
         if columns.lead > 0.0

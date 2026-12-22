@@ -140,6 +140,28 @@ impl<T: Value + 'static> Component for RadioGroup<'_, T> {
 
 impl<T: Value + 'static> Container for RadioGroup<'_, T> {}
 
+/// The size of the dot inside a selected radio button. An app sets it once at its root (`RootEnv::values`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, crate::runtime::env::EnvValue, crate::contract::MemoProps)]
+#[env(style)]
+#[non_exhaustive]
+pub enum RadioDotSize {
+    /// Standard radio dot radius (25% of the circle diameter).
+    #[default]
+    Standard,
+    /// Compact radio dot radius (18% of the circle diameter), leaving a wider ring around the dot.
+    Compact,
+}
+
+impl RadioDotSize {
+    /// Radius of the radio dot as a fraction of the indicator's diameter.
+    pub(crate) const fn ratio(self) -> f32 {
+        match self {
+            RadioDotSize::Standard => 0.25,
+            RadioDotSize::Compact => 0.18,
+        }
+    }
+}
+
 /// The style of a radio button.
 #[derive(Clone, Debug, PartialEq, ComponentStyle)]
 #[non_exhaustive]
@@ -153,6 +175,8 @@ pub struct RadioStyle {
     well: SurfaceLook,
     /// The mark inside a selected radio.
     dot: Stateful<StyleColor>,
+    /// Radius of the selected dot as a share of `icon`.
+    dot_ratio: f32,
 }
 
 /// A member of a `RadioGroup`: selected when the group's pick is its value.
@@ -193,6 +217,7 @@ impl<T: Value + 'static> Component for Radio<T> {
             icon: control.icon,
             well: super::indicator(cx, CornerRadius::from(control.icon / 2.0)),
             dot: super::mark(cx),
+            dot_ratio: cx.env::<RadioDotSize>().ratio(),
         }
     }
 
@@ -226,7 +251,7 @@ impl<T: Value + 'static> Component for Radio<T> {
         // A rectangle with full corner radius strokes inside its bounds, so the ring keeps the cell's width.
         draw.surface_look(Rect::from_center_size(center, Vec2::splat(cx.style.icon)), &cx.style.well, cx.state());
         if self.checked {
-            draw.fill(&glyph::dot(center, cx.style.icon), cx.resolve(&cx.style.dot));
+            draw.fill(&glyph::dot_ratio(center, cx.style.icon, cx.style.dot_ratio), cx.resolve(&cx.style.dot));
         }
     }
 

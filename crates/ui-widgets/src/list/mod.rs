@@ -26,7 +26,7 @@ pub use row::{
     label_color_label, tree_steps,
 };
 pub(crate) use row::{RowThumb, chip_column_width, chip_strip_width};
-pub use toggle::{ToggleCell, ToggleFace, ToggleState};
+pub use toggle::{ToggleCell, ToggleCheckSize, ToggleFace, ToggleState};
 pub use tree::OpenSet;
 pub use undo::{UndoList, UndoListStyle, UndoMark, UndoRows, footer_text, undo_count};
 pub use view::{DocumentRows, List, ListStyle};
