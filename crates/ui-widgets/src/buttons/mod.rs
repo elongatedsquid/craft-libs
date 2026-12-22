@@ -323,10 +323,32 @@ pub(crate) fn push_default(env: &crate::runtime::env::Env) -> Option<craft_theme
         .then_some(FILLED)
 }
 
+/// How primary and danger push buttons (`Emphasis::Primary` / `Emphasis::Solid`) are filled.
+/// An app sets it once at its root (`RootEnv::values`); the default is `Solid`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, crate::runtime::env::EnvValue, crate::contract::MemoProps)]
+#[env(style)]
+#[non_exhaustive]
+pub enum PrimaryButtonLook {
+    /// Solid accent/danger fill (default).
+    #[default]
+    Solid,
+    /// Lighter semi-transparent tinted fill (`Emphasis::Soft`) with toned ink and edge.
+    Soft,
+}
+
 /// The style context a push, split or labelled toggle button draws in: in a ribbon the secondary variant becomes the
 /// ghost one, so the button is flat at rest; over a picture it is flat as well (`over_picture`); any other variant
 /// stays as it is.
 pub(crate) fn placed<'a>(cx: &crate::style::StyleCx<'a>) -> crate::style::StyleCx<'a> {
+    if cx.env::<PrimaryButtonLook>() == PrimaryButtonLook::Soft
+        && let craft_theme::Variant::Look {
+            emphasis: craft_theme::Emphasis::Primary | craft_theme::Emphasis::Solid,
+            tone,
+            ..
+        } = cx.variant
+    {
+        return cx.with_variant(craft_theme::Variant::look(craft_theme::Emphasis::Soft, tone));
+    }
     if cx.variant == craft_theme::Variant::SECONDARY && cx.env::<ControlPlace>() == ControlPlace::Ribbon {
         cx.with_variant(craft_theme::Variant::GHOST)
     } else {
