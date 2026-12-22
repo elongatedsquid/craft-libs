@@ -209,6 +209,12 @@ pub struct MenuItemStyle {
     submenu_gap: f32,
     /// The shortcut reads in the label's type, not the `Kbd`'s own caption: [`MenuShortcutType::Label`].
     shortcut_in_label_type: bool,
+    /// Checkbox well matching [`Checkbox`](crate::choice::Checkbox) across the rest of the GUI.
+    check_well: SurfaceLook,
+    /// Radio well matching [`Radio`](crate::choice::Radio) across the rest of the GUI.
+    radio_well: SurfaceLook,
+    /// Check / dash / radio dot mark ink matching choice controls.
+    choice_mark: craft_theme::Stateful<crate::style::StyleColor>,
 }
 
 /// What a row reports.
@@ -743,6 +749,9 @@ impl Component for MenuItem<'_> {
             shortcut_gap: tokens.space.gap.section,
             submenu_gap: tokens.space.gap.tight,
             shortcut_in_label_type: cx.env::<MenuShortcutType>() == MenuShortcutType::Label,
+            check_well: crate::choice::indicator(cx, cx.surface(crate::style::SurfaceKind::Well).radius),
+            radio_well: crate::choice::indicator(cx, egui::CornerRadius::from(control.icon / 2.0)),
+            choice_mark: crate::choice::mark(cx),
         }
     }
 
@@ -950,14 +959,37 @@ impl Component for MenuItem<'_> {
         // A mark takes the lead column's first slot, an icon its last: the same slot unless a row of the level has both.
         if columns.lead > 0.0 {
             let square = Rect::from_center_size(Flow::new(placed.lead, rtl).take_start(side).0.center(), Vec2::splat(side));
-            // One mark per row: a checked row's check wins over its swatch, which the swatch painter every icon swatch
-            // uses draws otherwise.
+            // One mark per row: a checked/radio row paints the same Checkbox / Radio well as the rest of the GUI
+            // (including visible unchecked boxes), winning over a swatch when checked.
             match (mark, self.swatch) {
-                (Some(Mark::Radio(true)), _) => draw.fill(&glyph::dot(square.center(), side), ink),
-                (Some(Mark::Check(MarkState::On)), _) => draw.stroke(&glyph::check(square), StrokeWidth::Medium, ink),
-                (Some(Mark::Check(MarkState::Mixed)), _) => draw.stroke(&glyph::dash(square), StrokeWidth::Medium, ink),
+                (Some(Mark::Radio(on)), _) => {
+                    let mut mark_state = *cx.state();
+                    mark_state.flags.set(Flags::CHECKED, on);
+                    mark_state.t.on = if on { 1.0 } else { 0.0 };
+                    draw.surface_look(square, &cx.style.radio_well, &mark_state);
+                    if on {
+                        draw.fill(&glyph::dot(square.center(), side), mark_state.resolve(&cx.style.choice_mark));
+                    }
+                }
+                (Some(Mark::Check(check_state)), None)
+                | (Some(Mark::Check(check_state @ (MarkState::On | MarkState::Mixed))), Some(_)) => {
+                    let is_on = matches!(check_state, MarkState::On | MarkState::Mixed);
+                    let mut mark_state = *cx.state();
+                    mark_state.flags.set(Flags::CHECKED, is_on);
+                    mark_state.flags.set(Flags::MIXED, check_state == MarkState::Mixed);
+                    mark_state.t.on = if is_on { 1.0 } else { 0.0 };
+                    draw.surface_look(square, &cx.style.check_well, &mark_state);
+                    match check_state {
+                        MarkState::On => {
+                            draw.stroke(&glyph::check(square), StrokeWidth::Medium, mark_state.resolve(&cx.style.choice_mark));
+                        }
+                        MarkState::Mixed => {
+                            draw.stroke(&glyph::dash(square), StrokeWidth::Medium, mark_state.resolve(&cx.style.choice_mark));
+                        }
+                        MarkState::Off => {}
+                    }
+                }
                 (_, Some(color)) => draw.icon(square, &IconSpec::swatch(color)),
-                (Some(Mark::Radio(false)), None) => draw.stroke(&glyph::ring(square.center(), side), StrokeWidth::Thin, ink),
                 _ => {}
             }
         }

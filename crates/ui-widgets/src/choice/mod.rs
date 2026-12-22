@@ -47,7 +47,7 @@ pub enum ChoiceLook {
 /// The well of a check box, radio button or switch track with `radius` corners: the sunken surface, so a bevelled theme
 /// draws its bevel, filled with the off fill or the on accent. A flat theme draws the outline as its edge. The edge takes
 /// the failure colour while the value is invalid, over a bevel too.
-fn indicator(cx: &crate::style::StyleCx<'_>, radius: egui::CornerRadius) -> crate::style::SurfaceLook {
+pub(crate) fn indicator(cx: &crate::style::StyleCx<'_>, radius: egui::CornerRadius) -> crate::style::SurfaceLook {
     use crate::style::{Flags, SurfaceKind, SurfaceLook};
     let well_only = cx.env::<ChoiceLook>() == ChoiceLook::Well;
     let fill = if well_only { well(cx) } else { well(cx).on(on_fill(cx).off) };
@@ -113,7 +113,7 @@ fn on_fill(cx: &crate::style::StyleCx<'_>) -> craft_theme::Stateful<crate::style
 /// The mark on the on fill (check, dash, dot): the text colour paired with the [`ChoiceLook`]'s accent, and the panel
 /// while disabled, cut into the disabled box. On the bare well ([`ChoiceLook::Well`]) the mark is the normal ink, and
 /// the disabled ink while disabled.
-fn mark(cx: &crate::style::StyleCx<'_>) -> craft_theme::Stateful<crate::style::StyleColor> {
+pub(crate) fn mark(cx: &crate::style::StyleCx<'_>) -> craft_theme::Stateful<crate::style::StyleColor> {
     use craft_theme::{Stateful, States};
     let colors = &cx.tokens.color;
     let (mark, disabled) = match cx.env::<ChoiceLook>() {
