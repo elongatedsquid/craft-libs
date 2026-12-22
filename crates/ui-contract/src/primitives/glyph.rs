@@ -11,7 +11,7 @@ const TICK: [(f32, f32); 3] = [(0.22, 0.52), (0.42, 0.72), (0.78, 0.30)];
 const DASH: f32 = 0.5;
 
 /// The radius of the radio dot, as a share of the mark's side.
-const DOT_RADIUS: f32 = 0.25;
+const DOT_RADIUS: f32 = 0.18;
 
 /// The radius of the radio ring, as a share of the mark's side.
 const RING_RADIUS: f32 = 0.38;
