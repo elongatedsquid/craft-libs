@@ -732,43 +732,49 @@ fn shown_copy<C: Component>(cx: &Cx<'_, C>) -> Option<Shown> {
 
 /// Opens the completion list's popup while the adapter holds candidates and closes it otherwise. A popup the host
 /// closed (Escape, a press outside) hides the list until the draft changes.
-fn drive_completions<C: Component>(cx: &mut Cx<'_, C>, state: &mut TextState) {
-    let list = cx.popup("completions");
-    let shown = list.is_open(cx);
+fn drive_completions(core: &mut CxCore<'_>, state: &mut TextState) {
+    let list = core.popup("completions");
+    let shown = list.is_open_in(core);
     if state.completions.sync(shown) {
-        list.open(cx);
+        list.open_in(core);
     } else {
-        list.close(cx);
+        list.close_in(core);
     }
 }
 
 /// Applies the typing run's events to the component's value: a parsed draft reaches the binding in the pass it is
 /// typed, and a commit proposes and commits in one pass. Returns whether a commit changed the value, after the
 /// parts of this pass were declared.
-fn apply_events<C: Component>(cx: &mut Cx<'_, C>, events: Vec<TextEvent<ValueOf<C>>>) -> bool {
-    let id = cx.core.id;
+#[inline(never)]
+fn apply_events_of<V: craft_behavior::Value>(vals: &mut super::cx::ValueCx<'_, '_, V>, escape: EscapeEdit, events: Vec<TextEvent<V>>) -> bool {
+    let id = vals.core.id;
     let mut committed = false;
     for event in events {
-        let running = cx.core.memory.recall::<Gesture<ValueOf<C>>>(gesture_key(id)).is_running();
+        let gesture = vals.core.memory.recall::<Gesture<V>>(gesture_key(id));
+        let running = gesture.is_running();
         match event {
-            TextEvent::Propose(value) => cx.propose(value),
+            TextEvent::Propose(value) => {
+                vals.take_proposal(value);
+            }
             // A mixed value cannot be proposed, so the gesture that typed over it is dropped instead.
-            TextEvent::PutBack(_) if running && matches!(cx.gesture_before(), Some(Mixed::Mixed)) => cx.cancel(CancelReason::Dismissed),
-            TextEvent::PutBack(start) if running && cx.value() != Some(&start) => cx.propose(start),
+            TextEvent::PutBack(_) if running && matches!(gesture.before, Some(Mixed::Mixed)) => vals.cancel(CancelReason::Dismissed),
+            TextEvent::PutBack(start) if running && vals.value() != Some(&start) => {
+                vals.take_proposal(start);
+            }
             TextEvent::PutBack(_) => {}
             TextEvent::Commit(value) => {
-                committed |= cx.value() != Some(&value);
+                committed |= vals.value() != Some(&value);
                 if running {
-                    cx.propose(value);
-                    cx.commit();
-                } else if cx.value() != Some(&value) {
-                    cx.set(value);
+                    vals.take_proposal(value);
+                    vals.commit();
+                } else if vals.value() != Some(&value) {
+                    vals.set(value);
                 }
             }
-            TextEvent::Cancel(reason) if running => cx.cancel(reason),
+            TextEvent::Cancel(reason) if running => vals.cancel(reason),
             TextEvent::Cancel(_) => {}
-            TextEvent::Escape if C::ESCAPE == EscapeEdit::Commit => cx.commit(),
-            TextEvent::Escape => cx.cancel(CancelReason::Escape),
+            TextEvent::Escape if escape == EscapeEdit::Commit => vals.commit(),
+            TextEvent::Escape => vals.cancel(CancelReason::Escape),
         }
     }
     committed
@@ -1186,6 +1192,66 @@ fn arrive(ctx: &egui::Context, widget: egui::Id, decl: &TextPart, state: &mut Te
     }
 }
 
+/// Non-generic front half of [`run`]: resyncs state, runs the text adapter, drives completions, and records the
+/// value held at focus entry so the component's typed `run` stays a small bridge.
+#[inline(never)]
+fn begin_text_run(
+    core: &mut CxCore<'_>,
+    ui: &mut Ui,
+    decl: &TextDecl,
+    settings: AdapterSettings,
+    start: PassStart<'_>,
+    shown: Option<Shown>,
+) -> TextPass {
+    let part = &decl.part;
+    let (memory, mut state) = take_state(core, part);
+    // A value set outside the run (a step, the app's Undo, another control) ends the run, and the field's undo history
+    // goes with it: undoing there would put back text the app has replaced, as a new edit. The history starts again at
+    // the new text, so an edit in this pass is still the field's to undo.
+    if (decl.values.resync)(&mut state, shown.as_ref()) {
+        adapter::clear_history(&core.ctx, adapter::text_id(core.id, part.key), &mut state);
+    }
+    if state.start.is_none() {
+        state.access_start = state.access_edits.clone();
+    }
+    let mut pass = begin_pass(core, ui, part, memory, state, settings, start);
+    if part.options.complete.is_some() {
+        drive_completions(core, &mut pass.state);
+    }
+    // The value the part took the focus with, which Escape puts back (`restore_on_escape`): recorded once per visit,
+    // mixed or not, so a value typed since never takes its place.
+    if part.options.restore_on_escape && (pass.text.out.focused || pass.text.was_focused) {
+        if pass.state.at_focus.is_none() {
+            pass.state.at_focus = Some(shown);
+        }
+    } else {
+        pass.state.at_focus = None;
+    }
+    pass
+}
+
+/// Non-generic post-resolve helper for [`run`]: clears adapter history on submit and finalizes adapter state.
+#[inline(never)]
+fn finish_text_run(core: &mut CxCore<'_>, part: &TextPart, mut pass: TextPass, end: RunEnd, committed: bool) -> AfterResolve {
+    // Enter hands the typed value to the app, and the app's Undo takes it back. The typing that led to it leaves the
+    // field's own history, so Undo and Redo pressed while the field keeps the focus go on to the app's commands
+    // instead of putting an earlier draft back into the field. A commit on a focus loss keeps the history: a menu
+    // that took the focus for a moment gives it back to the field, and its Undo still takes back the typing there.
+    // The history starts again at the committed text in the next pass, so an edit made after Enter is the field's to
+    // undo.
+    if end.submitted && committed {
+        adapter::clear_history(&core.ctx, pass.text.widget, &mut pass.state);
+    }
+    after_resolve(core, part, pass, end)
+}
+
+/// Non-generic tail of [`run`]: records the post-apply seen value and finishes the text pass.
+#[inline(never)]
+fn finalize_text_run(core: &mut CxCore<'_>, part: &TextPart, keys: KeyUse, state_id: egui::Id, read_only: bool, end: RunEnd, seen: Option<Shown>) {
+    core.memory.shown::<TextMemory>(state_id).text.seen = seen;
+    end_pass(core, part, keys, read_only, end);
+}
+
 /// Step 8b: runs the text adapter at the part's rect, then the typing run over what it recorded, and applies the
 /// run's events: a typed value reaches the binding in the pass it is typed.
 pub(crate) fn run<C: Component>(
@@ -1204,44 +1270,12 @@ pub(crate) fn run<C: Component>(
         return;
     };
     let resolve = *resolve;
-    let part = &decl.part;
-    let (memory, mut state) = take_state(cx.core, part);
-    // A value set outside the run (a step, the app's Undo, another control) ends the run, and the field's undo history
-    // goes with it: undoing there would put back text the app has replaced, as a new edit. The history starts again at
-    // the new text, so an edit in this pass is still the field's to undo.
-    if (decl.values.resync)(&mut state, shown_copy(cx).as_ref()) {
-        adapter::clear_history(&cx.core.ctx, adapter::text_id(cx.core.id, part.key), &mut state);
-    }
-    if state.start.is_none() {
-        state.access_start = state.access_edits.clone();
-    }
     let settings = AdapterSettings { keys, rtl, ink, underline };
     let scrub = scrub.as_ref().map(super::steps::ScrubSources::of);
     let start = PassStart { commit_now: step.commit_now, scrub: scrub.as_ref() };
-    let mut pass = begin_pass(cx.core, ui, part, memory, state, settings, start);
-    if part.options.complete.is_some() {
-        drive_completions(cx, &mut pass.state);
-    }
-    // The value the part took the focus with, which Escape puts back (`restore_on_escape`): recorded once per visit,
-    // mixed or not, so a value typed since never takes its place.
-    if part.options.restore_on_escape && (pass.text.out.focused || pass.text.was_focused) {
-        if pass.state.at_focus.is_none() {
-            pass.state.at_focus = Some(shown_copy(cx));
-        }
-    } else {
-        pass.state.at_focus = None;
-    }
+    let mut pass = begin_text_run(cx.core, ui, decl, settings, start, shown_copy(cx));
     let resolved = resolve(&mut pass.state, cx.value(), pass.text.commit_now, pass.keeps_escape);
-    // Enter hands the typed value to the app, and the app's Undo takes it back. The typing that led to it leaves the
-    // field's own history, so Undo and Redo pressed while the field keeps the focus go on to the app's commands
-    // instead of putting an earlier draft back into the field. A commit on a focus loss keeps the history: a menu
-    // that took the focus for a moment gives it back to the field, and its Undo still takes back the typing there.
-    // The history starts again at the committed text in the next pass, so an edit made after Enter is the field's to
-    // undo.
-    if resolved.end.submitted && resolved.outcome.committed.is_some() {
-        adapter::clear_history(&cx.core.ctx, pass.text.widget, &mut pass.state);
-    }
-    let done = after_resolve(cx.core, part, pass, resolved.end);
+    let done = finish_text_run(cx.core, &decl.part, pass, resolved.end, resolved.outcome.committed.is_some());
     let mut outcome = resolved.outcome;
     outcome.origin = done.origin;
     outcome.layout = Some(done.layout);
@@ -1258,10 +1292,9 @@ pub(crate) fn run<C: Component>(
         text_lost_focus: done.text_lost_focus,
         line_break: done.line_break,
     };
-    cx.core.texts = Some((part.key, Box::new(recorded)));
-    apply_events(cx, resolved.events);
-    cx.core.memory.shown::<TextMemory>(done.state_id).text.seen = shown_copy(cx);
-    end_pass(cx.core, part, keys, done.read_only, resolved.end);
+    cx.core.texts = Some((decl.part.key, Box::new(recorded)));
+    apply_events_of(&mut cx.vals(), C::ESCAPE, resolved.events);
+    finalize_text_run(cx.core, &decl.part, keys, done.state_id, done.read_only, resolved.end, shown_copy(cx));
 }
 
 /// Whether the declared text part belongs to a different target than the previous pass.

@@ -377,7 +377,7 @@ impl PopupHandle {
         self.open_in(cx.core);
     }
 
-    pub(super) fn open_in(self, core: &CxCore<'_>) {
+    pub(crate) fn open_in(self, core: &CxCore<'_>) {
         self.registered(core);
         queue(&core.ctx, self.id, OpenOp::Open);
     }
@@ -398,7 +398,7 @@ impl PopupHandle {
         self.close(cx);
     }
 
-    pub(super) fn close_in(self, core: &CxCore<'_>) {
+    pub(crate) fn close_in(self, core: &CxCore<'_>) {
         self.registered(core);
         queue(&core.ctx, self.id, OpenOp::Close);
     }

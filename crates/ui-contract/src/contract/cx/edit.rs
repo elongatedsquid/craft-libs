@@ -141,7 +141,7 @@ impl<'a, C: Component> Cx<'a, C> {
     }
 
     /// The value half of this `Cx`.
-    fn vals(&mut self) -> ValueCx<'_, 'a, ValueOf<C>> {
+    pub(crate) fn vals(&mut self) -> ValueCx<'_, 'a, ValueOf<C>> {
         ValueCx {
             core: &mut *self.core,
             shown: &mut self.shown,
