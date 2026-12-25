@@ -317,14 +317,40 @@ impl<T: Default> PerViewport<T> {
 /// runtime names there (`runtime::pass_state`, which overrides these), else by type beside the fields.
 #[doc(hidden)]
 pub trait Stored: Default + Send + 'static {
+    /// Runs `f` on the records of this type without monomorphizing the lookup per closure.
+    fn records_dyn(ctx: &Context, f: &mut dyn FnMut(&mut PerViewport<Self>)) {
+        pass_state::with_records_dyn::<Self>(ctx, f);
+    }
+
+    /// Runs `f` on the stamped records of this type without monomorphizing the lookup per closure.
+    fn stamped_dyn(ctx: &Context, f: &mut dyn FnMut(&mut PerViewport<Stamped<Self>>)) {
+        pass_state::with_records_dyn::<Stamped<Self>>(ctx, f);
+    }
+
     /// Runs `f` on the records of this type.
+    #[inline]
     fn records<R>(ctx: &Context, f: impl FnOnce(&mut PerViewport<Self>) -> R) -> R {
-        pass_state::with_records::<Self, R>(ctx, f)
+        let mut f = Some(f);
+        let mut out = None;
+        Self::records_dyn(ctx, &mut |records| {
+            if let Some(f) = f.take() {
+                out = Some(f(records));
+            }
+        });
+        unwrap_viewport_visited(out)
     }
 
     /// Runs `f` on the stamped records of this type.
+    #[inline]
     fn stamped<R>(ctx: &Context, f: impl FnOnce(&mut PerViewport<Stamped<Self>>) -> R) -> R {
-        pass_state::with_records::<Stamped<Self>, R>(ctx, f)
+        let mut f = Some(f);
+        let mut out = None;
+        Self::stamped_dyn(ctx, &mut |records| {
+            if let Some(f) = f.take() {
+                out = Some(f(records));
+            }
+        });
+        unwrap_viewport_visited(out)
     }
 
     /// Drops the record of `viewport` when this type's records carry the viewport's pass number ([`Stamped`]): egui
@@ -333,18 +359,34 @@ pub trait Stored: Default + Send + 'static {
 }
 
 impl<T: Stored> Stored for Stamped<T> {
-    fn records<R>(ctx: &Context, f: impl FnOnce(&mut PerViewport<Self>) -> R) -> R {
-        T::stamped(ctx, f)
+    fn records_dyn(ctx: &Context, f: &mut dyn FnMut(&mut PerViewport<Self>)) {
+        T::stamped_dyn(ctx, f);
     }
 
     fn forget_restarted(ctx: &Context, viewport: ViewportId) {
-        Self::records(ctx, |records| records.records.retain(|(id, _)| *id != viewport));
+        Self::records_dyn(ctx, &mut |records| records.records.retain(|(id, _)| *id != viewport));
     }
+}
+
+#[inline]
+fn unwrap_viewport_visited<R>(out: Option<R>) -> R {
+    match out {
+        Some(value) => value,
+        None => viewport_unvisited(),
+    }
+}
+
+#[cold]
+#[inline(never)]
+#[expect(clippy::panic, reason = "visit calls its visitor once on the viewport's record")]
+fn viewport_unvisited() -> ! {
+    panic!("the viewport record was visited")
 }
 
 impl<T: Stored> PerViewport<T> {
     /// Runs `f` on the record of `viewport`, created on first use.
     #[doc(hidden)]
+    #[inline]
     pub fn with<R>(ctx: &Context, viewport: ViewportId, f: impl FnOnce(&mut T) -> R) -> R {
         let mut f = Some(f);
         let mut out = None;
@@ -353,16 +395,15 @@ impl<T: Stored> PerViewport<T> {
                 out = Some(f(value));
             }
         });
-        #[expect(clippy::expect_used, reason = "visit calls its visitor once on the viewport's record")]
-        out.expect("the viewport record was visited")
+        unwrap_viewport_visited(out)
     }
 
     fn visit(ctx: &Context, viewport: ViewportId, f: &mut dyn FnMut(&mut T)) {
         // The prune registration runs outside the records' borrow: it reaches the context.
-        let registered = T::records(ctx, |records| {
-            let registered = std::mem::replace(&mut records.pruning, true);
+        let mut registered = false;
+        T::records_dyn(ctx, &mut |records| {
+            registered = std::mem::replace(&mut records.pruning, true);
             f(records.record(viewport));
-            registered
         });
         if !registered {
             Self::register_prune(ctx);
@@ -371,35 +412,62 @@ impl<T: Stored> PerViewport<T> {
 
     /// Runs `f` on the record of `viewport` when it has one; creates none.
     #[doc(hidden)]
+    #[inline]
     pub fn with_existing<R>(ctx: &Context, viewport: ViewportId, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-        T::records(ctx, |records| records.records.iter_mut().find(|(id, _)| *id == viewport).map(|(_, record)| f(record)))
+        let mut f = Some(f);
+        let mut out = None;
+        Self::visit_existing(ctx, viewport, &mut |value| {
+            if let Some(f) = f.take() {
+                out = Some(f(value));
+            }
+        });
+        out
+    }
+
+    fn visit_existing(ctx: &Context, viewport: ViewportId, f: &mut dyn FnMut(&mut T)) {
+        T::records_dyn(ctx, &mut |records| {
+            if let Some((_, record)) = records.records.iter_mut().find(|(id, _)| *id == viewport) {
+                f(record);
+            }
+        });
     }
 
     /// Runs `f` on the record of every viewport that has one.
+    #[inline]
     pub(crate) fn each(ctx: &Context, mut f: impl FnMut(&mut T)) {
-        Self::each_viewport(ctx, |_, record| f(record));
+        Self::visit_each(ctx, &mut |_, record| f(record));
     }
 
     /// Runs `f` on every existing record with its viewport.
+    #[inline]
     pub(crate) fn each_viewport(ctx: &Context, mut f: impl FnMut(ViewportId, &mut T)) {
-        T::records(ctx, |records| records.records.iter_mut().for_each(|(viewport, record)| f(*viewport, record)));
+        Self::visit_each(ctx, &mut f);
+    }
+
+    fn visit_each(ctx: &Context, f: &mut dyn FnMut(ViewportId, &mut T)) {
+        T::records_dyn(ctx, &mut |records| {
+            for (viewport, record) in &mut records.records {
+                f(*viewport, record);
+            }
+        });
     }
 
     fn register_prune(ctx: &Context) {
         fn prune<T: Stored>(ctx: &Context, live: &[ViewportId]) {
-            let closed = T::records(ctx, |records| records.records.extract_if(.., |(viewport, _)| !live.contains(viewport)).collect::<Vec<_>>());
+            let mut closed = Vec::new();
+            T::records_dyn(ctx, &mut |records| {
+                closed.extend(records.records.extract_if(.., |(viewport, _)| !live.contains(viewport)));
+            });
             drop(closed);
         }
-        register_prune(ctx, TypeId::of::<T>(), prune::<T>);
-        store::with::<Prunes, _>(ctx, |prunes| {
-            prunes.restarts.entry(TypeId::of::<T>()).or_insert(T::forget_restarted);
-        });
+        register_viewport_prunes(ctx, TypeId::of::<T>(), prune::<T>, T::forget_restarted);
     }
 }
 
 impl<T: Stored> PerViewport<Stamped<T>> {
     /// Runs `f` on the record of `viewport` for its pass `pass_nr`; `reset` runs first when the pass changed.
     #[doc(hidden)]
+    #[inline]
     pub fn with_pass<R>(ctx: &Context, viewport: ViewportId, pass_nr: u64, reset: impl FnOnce(&mut T, PassStep), f: impl FnOnce(&mut T) -> R) -> R {
         let mut reset = Some(reset);
         let mut f = Some(f);
@@ -419,8 +487,7 @@ impl<T: Stored> PerViewport<Stamped<T>> {
                 }
             },
         );
-        #[expect(clippy::expect_used, reason = "visit_pass visits the current record exactly once")]
-        out.expect("the stamped viewport record was visited")
+        unwrap_viewport_visited(out)
     }
 
     // Callers share stamp validation and reset ordering, including the parked-record lookup.
@@ -449,6 +516,13 @@ struct Prunes {
 pub(crate) fn register_prune(ctx: &Context, key: TypeId, prune: fn(&Context, &[ViewportId])) {
     store::with::<Prunes, _>(ctx, |prunes| {
         prunes.closed.entry(key).or_insert(prune);
+    });
+}
+
+fn register_viewport_prunes(ctx: &Context, key: TypeId, prune: fn(&Context, &[ViewportId]), restart: fn(&Context, ViewportId)) {
+    store::with::<Prunes, _>(ctx, |prunes| {
+        prunes.closed.entry(key).or_insert(prune);
+        prunes.restarts.entry(key).or_insert(restart);
     });
 }
 

@@ -58,8 +58,8 @@ macro_rules! pass_state {
             }
 
             impl Stored for $record_ty {
-                fn records<R>(ctx: &Context, f: impl FnOnce(&mut PerViewport<Self>) -> R) -> R {
-                    with(ctx, f)
+                fn records_dyn(ctx: &Context, f: &mut dyn FnMut(&mut PerViewport<Self>)) {
+                    with_dyn(ctx, f);
                 }
             }
         )*
@@ -72,8 +72,8 @@ macro_rules! pass_state {
             }
 
             impl Stored for $stamped_ty {
-                fn stamped<R>(ctx: &Context, f: impl FnOnce(&mut PerViewport<Stamped<Self>>) -> R) -> R {
-                    with(ctx, f)
+                fn stamped_dyn(ctx: &Context, f: &mut dyn FnMut(&mut PerViewport<Stamped<Self>>)) {
+                    with_dyn(ctx, f);
                 }
             }
         )*
@@ -307,26 +307,65 @@ impl Default for Parked {
     }
 }
 
-/// Runs `f` on the context's pass-local service of type `S`.
-pub(crate) fn with<S: PassLocal, R>(ctx: &Context, f: impl FnOnce(&mut S) -> R) -> R {
+/// Runs `f` on the context's pass-local service of type `S`, without monomorphizing the pass-state visit per closure.
+pub(crate) fn with_dyn<S: PassLocal>(ctx: &Context, f: &mut dyn FnMut(&mut S)) {
     #[cfg(feature = "testing")]
     crate::runtime::layout_memory::guard::touch::<S>();
-    with_state(ctx, |state| f(&mut S::cell(state).borrow_mut()))
+    with_state_dyn(ctx, &mut |state| f(&mut S::cell(state).borrow_mut()));
+}
+
+/// Runs `f` on the context's pass-local service of type `S`.
+#[inline]
+pub(crate) fn with<S: PassLocal, R>(ctx: &Context, f: impl FnOnce(&mut S) -> R) -> R {
+    let mut call = Some(f);
+    let mut out = None;
+    with_dyn::<S>(ctx, &mut |service| {
+        if let Some(f) = call.take() {
+            out = Some(f(service));
+        }
+    });
+    unwrap_visited(out)
 }
 
 /// Runs `f` on the context's records of `T`, one per viewport, for a type with no field in [`PassState`]. `f` makes
 /// no call that reaches the context, so no other record of this kind is first used inside it.
-pub(crate) fn with_records<T: Stored, R>(ctx: &Context, f: impl FnOnce(&mut PerViewport<T>) -> R) -> R {
-    with_state(ctx, |state| {
-        let key = TypeId::of::<PerViewport<T>>();
+pub(crate) fn with_records_dyn<T: Stored>(ctx: &Context, f: &mut dyn FnMut(&mut PerViewport<T>)) {
+    fn make<T: Stored>() -> Box<dyn Any + Send> {
+        Box::new(RefCell::new(PerViewport::<T>::default()))
+    }
+    with_other_dyn(ctx, TypeId::of::<PerViewport<T>>(), make::<T>, &mut |entry| {
+        #[expect(clippy::expect_used, reason = "the entry under a type's id is created above with that type")]
+        let records = entry.downcast_ref::<RefCell<PerViewport<T>>>().expect("the records of the type");
+        f(&mut records.borrow_mut());
+    });
+}
+
+/// Non-generic lookup and insertion into [`PassState::others`] so the map machinery compiles once.
+fn with_other_dyn(ctx: &Context, key: TypeId, make: fn() -> Box<dyn Any + Send>, f: &mut dyn FnMut(&(dyn Any + Send))) {
+    with_state_dyn(ctx, &mut |state| {
         if !state.others.borrow().contains_key(&key) {
-            state.others.borrow_mut().insert(key, Box::new(RefCell::new(PerViewport::<T>::default())));
+            state.others.borrow_mut().insert(key, make());
         }
         let others = state.others.borrow();
-        #[expect(clippy::expect_used, reason = "the entry under a type's id is created above with that type")]
-        let records = others.get(&key).and_then(|records| records.downcast_ref::<RefCell<PerViewport<T>>>()).expect("the records of the type");
-        f(&mut records.borrow_mut())
-    })
+        if let Some(entry) = others.get(&key) {
+            f(&**entry);
+        }
+    });
+}
+
+#[inline]
+fn unwrap_visited<R>(out: Option<R>) -> R {
+    match out {
+        Some(value) => value,
+        None => unvisited(),
+    }
+}
+
+#[cold]
+#[inline(never)]
+#[expect(clippy::panic, reason = "with_state_dyn calls its callback once on the bound, held and parked paths")]
+fn unvisited() -> ! {
+    panic!("the pass state was visited")
 }
 
 /// The facts of the innermost running pass of `ctx` on this thread, `None` outside every pass of it.
