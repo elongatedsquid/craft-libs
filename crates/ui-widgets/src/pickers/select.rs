@@ -7,7 +7,7 @@
 use super::dress::{RowDress, SelectPicture};
 use super::face::{SelectFace, toggle_on_key};
 use super::hover_preview;
-use super::rows::EntryRows;
+use super::rows::{EntryFlags, EntryRows, ErasedEntryRows};
 use super::search;
 use super::words::PickerWords;
 use crate::buttons::IconButton;
@@ -629,50 +629,34 @@ impl<T: Value + 'static> Component for Select<'_, T> {
     /// description, after `Common.description` when given; `described_by`'s text describes it otherwise.
     fn access(&self, access: &mut Access, cx: &Cx<'_, Self>) {
         let stops = step_stops(self.entries);
-        let range = 0.0..=stops.len().saturating_sub(1) as f64;
         let held = self.position(cx.value());
+        let held_label = held.map(|at| cx.env.resolve(self.entries[at].label()));
         let unheld = match cx.value() {
-            Some(_) => self.unlisted_face().0.cloned().filter(|_| held.is_none()),
-            None => Some(self.mixed_word(&cx.words::<PickerWords>())),
+            Some(_) => self.unlisted_face().0.map(|text| cx.env.resolve(text)).filter(|_| held.is_none()),
+            None => Some(cx.env.resolve(&self.mixed_word(&cx.words::<PickerWords>()))),
         };
-        let numeric = match (held, held.and_then(|held| stops.iter().position(|&stop| stop == held))) {
-            (_, Some(at)) => Numeric::new(at as f64, range).text(cx.env.resolve(self.entries[stops[at]].label()).as_str()),
-            (Some(held), None) => Numeric::empty(range).text(cx.env.resolve(self.entries[held].label()).as_str()),
-            (None, None) => match &unheld {
-                Some(text) => Numeric::empty(range).text(cx.env.resolve(text).as_str()),
-                None => Numeric::empty(range),
+        let described = match (&self.described_by, cx.value()) {
+            (Some(described), Some(value)) => Some((described.0)(value).map(|tip| cx.env.resolve(&tip))),
+            _ => None,
+        };
+        let named = match (&self.named_by, cx.value()) {
+            (Some(named), Some(value)) => Some(cx.env.resolve(&(named.0)(value))),
+            _ => None,
+        };
+        apply_select_access(
+            access,
+            SelectAccessData {
+                stops: &stops,
+                held,
+                held_label: held_label.as_ref(),
+                unheld: unheld.as_ref(),
+                has_value: cx.value().is_some(),
+                described: described.as_ref().map(Option::as_ref),
+                resolved_description: cx.resolved.description,
+                has_tooltip: cx.resolved.tooltip.is_some(),
+                named: named.as_ref(),
             },
-        };
-        let unlisted = unheld.as_ref().filter(|_| cx.value().is_some());
-        // A select with a tooltip keeps it as its description, as every control does; one without describes its value.
-        // `described_by` decides that for the value shown after this pass's input, in place of the tooltip given before it.
-        let tipped = match (&self.described_by, cx.value()) {
-            (Some(described), Some(value)) => match (described.0)(value) {
-                Some(tip) => {
-                    if cx.resolved.description.is_none() {
-                        access.description(cx.env.resolve(&tip).as_str().to_owned());
-                    }
-                    true
-                }
-                None => {
-                    // No text for this value: the hover tooltip given for the value before the pass does not describe it.
-                    access.untipped();
-                    false
-                }
-            },
-            _ => cx.resolved.tooltip.is_some(),
-        };
-        if !tipped && let Some(text) = held.map(|at| cx.env.resolve(self.entries[at].label())).or_else(|| unlisted.map(|label| cx.env.resolve(label)))
-        {
-            let value = text.as_str();
-            let description = cx.resolved.description.map_or_else(|| value.to_owned(), |description| format!("{description}. {value}"));
-            access.description(description);
-        }
-        access.numeric(numeric.step(1.0));
-        if let (Some(named), Some(value)) = (&self.named_by, cx.value()) {
-            // The name stands in for an enclosing field label too, which then describes the node.
-            access.name(Name::Text(cx.env.resolve(&(named.0)(value)).as_str().to_owned())).keeps_name();
-        }
+        );
     }
 
     /// The listbox: one option row per entry, a separator row for a separator, the picked entry's row selected. Each row the
@@ -684,103 +668,64 @@ impl<T: Value + 'static> Component for Select<'_, T> {
         let owner_key = cx.resolved.automation_key.map(str::to_owned);
         let labels: Vec<Label> = entries.iter().map(|entry| cx.env.resolve(entry.label())).collect();
         let shortcuts = super::rows::shortcuts(entries, |text| cx.env.resolve(text));
+        let flags: Vec<EntryFlags> = entries.iter().map(|entry| EntryFlags { is_item: entry.is_item(), enabled: entry.is_enabled() }).collect();
         let name = cx.label();
         let words = cx.words::<PickerWords>();
         let held = self.position(cx.value());
         let notches = self.wheeled.take();
         let stops = step_stops(entries);
-        let (searchable, dress, picture) =
-            (self.searchable, self.decorate.as_ref(), self.picture.as_ref().map(|picture| (picture, self.picture_aspect)));
+        let (dress, picture) = (self.decorate.as_ref(), self.picture.as_ref().map(|picture| (picture, self.picture_aspect)));
+        let rows = EntryRows::new(entries, &labels, &shortcuts, cx.env.get::<crate::list::ChosenOption>(), cx.env.get::<super::PickListHeading>());
+        let source = ErasedEntryRows::new(&flags, &labels);
         let kept =
             |at: usize| self.search_kept.as_ref().is_some_and(|kept| entries.get(at).and_then(Entry::value).is_some_and(|value| (kept.0)(value)));
-        let (search_label, no_matches, wide) = (self.search_label.clone(), self.no_matches.clone(), self.list_width.is_some());
-        let folder = cx.env.folder();
-        let mut header_menu = self.header_menu.as_mut();
-        let mut list_actions = self.list_actions.as_mut();
-        let mut acted = false;
         let reports_hover = self.hover_preview.is_some() && cx.resolved.enabled && !cx.resolved.read_only;
-        let mut hovered = None;
         let list = cx.id.with("options");
-        let overlay = Overlay::dropdown().list(list);
-        // The list as tall as its options within the screen, not the dropdown's share of the window.
-        let overlay = if self.lists_every_option { overlay.fit(crate::contract::overlay::OverlayFit::Content) } else { overlay };
-        let overlay = match self.list_width {
-            Some(width) if width.is_finite() && width > 0.0 => overlay.min_width(MinWidth::Points(width)),
-            _ => overlay,
+        let config = SelectDropdownConfig {
+            popup,
+            list,
+            name: &name,
+            words: &words,
+            env: cx.env,
+            labels: &labels,
+            stops: &stops,
+            held,
+            notches,
+            searchable: self.searchable,
+            search_label: self.search_label.as_ref(),
+            no_matches: self.no_matches.as_ref(),
+            lists_every_option: self.lists_every_option,
+            list_width: self.list_width,
+            reports_hover,
+            preview: self.preview,
         };
-        let events = ui.show(popup, overlay, |ui, body| {
-            let mut query = String::new();
-            if searchable || header_menu.is_some() {
-                let row = if wide { Row::new().fill_width() } else { Row::new() };
-                let _ = row.show(ui, |ui, _| {
-                    if searchable {
-                        query = search::show_named(ui, body, popup, cx, &name, (search_label.as_ref(), wide), list);
-                    }
-                    if let Some(rows) = header_menu.as_mut() {
-                        let more = IconButton::new(IconId::new(HEADER_MENU_ICON)).popup(PopupKind::Menu).label(words.header_menu.clone()).show(ui);
-                        // The toggle claims the button's activation, so the list it sits in stays open under the menu.
-                        if crate::contract::clicked(&more) {
-                            Popup::toggle(more.id, cx);
-                        }
-                        Menu::new(words.header_menu.clone()).opened_by(&more, Trigger::Manual).show(ui, |ui, menu| (rows.0)(ui, menu));
-                    }
-                });
-            }
-            let rows =
-                EntryRows::new(entries, &labels, &shortcuts, cx.env.get::<crate::list::ChosenOption>(), cx.env.get::<super::PickListHeading>());
-            // A query that matches none of the searched options says so above the kept ones.
-            let matcher = craft_i18n::matcher::Matcher::new(&folder, query.trim());
-            let none_match = !matcher.is_empty()
-                && !(0..entries.len()).filter(|&at| entries[at].is_item() && !kept(at)).any(|at| matcher.score(labels[at].as_str()).is_some());
-            if let (true, Some(text)) = (none_match, no_matches.as_ref()) {
-                Text::new(text.clone()).shade(Shade::Muted).show(ui);
-            }
-            let selection = held.filter(|_| query.trim().is_empty()).map_or_else(Selection::default, Selection::single);
-            // While a query narrows the list the lead starts nowhere, so Down lands on the first match and Enter picks it.
-            let lead = if query.trim().is_empty() { LeadOnOpen::First } else { LeadOnOpen::Selected };
-            let options = List::options(name.clone()).id(list).empty(words.no_matches.clone()).selection(Bind::given(selection)).lead_on_open(lead);
-            // Under command rows as wide as the list's widest row, each option spans the list too, its pick filling
-            // the row (a workspace menu's longest command is wider than its names).
-            let options = if list_actions.is_some() { options.sizing(Sizing::FillWidth) } else { options };
-            // The wheel steps over the entries the search query leaves shown, so each notch reaches a row to lead with.
-            let wheeled = notches.and_then(|notches| {
-                wheel_target(&stops, held, notches, |at| query.trim().is_empty() || kept(at) || matcher.score(labels[at].as_str()).is_some())
-            });
-            // The reveal is a one-shot request: made on the opening pass and on a wheel step only, it does not fight
-            // the keys after; the wheel's entry leads, so Enter picks it, also on the pass that opens the list.
-            let options = match wheeled.or(held.filter(|_| Popup::opening(popup, cx))) {
-                Some(at) => options.reveal(at),
-                None => options,
-            };
-            let shown = options
-                // A kept option matches any query by carrying the query among its texts.
-                .filter(
-                    &query,
-                    |at| if kept(*at) { vec![labels[*at].clone(), Label::from(query.trim().to_owned())] } else { vec![labels[*at].clone()] },
-                )
-                .show_items(ui, &rows, &mut |at, _| {
-                    let row = rows.row(*at, held, dress, picture);
+        let dropdown = show_select_dropdown(
+            ui,
+            &config,
+            &source,
+            SelectDropdownCallbacks {
+                kept: &kept,
+                row_builder: &mut |at| {
+                    let row = rows.row(at, held, dress, picture);
                     // A whole key names the row as it is, as for a menu row; else the entry's key sits under the select's.
-                    match (entries[*at].full_key_text(), owner_key.as_deref(), entries[*at].key_text()) {
+                    match (entries[at].full_key_text(), owner_key.as_deref(), entries[at].key_text()) {
                         (Some(whole), _, _) => row.automation_key(std::sync::Arc::<str>::from(whole)),
                         (None, Some(owner), Some(key)) => row.automation_key(crate::runtime::access::part_key(owner, key)),
                         _ => row,
                     }
-                });
-            if reports_hover {
-                hovered = shown.shown.iter().find(|row| row.hovered).map(|row| row.key);
-            }
-            // Where the lead ends the pass, as a row of the unnarrowed list: an entry.
-            let lead = lead_position(ui.ctx(), shown.response.id).filter(|_| query.trim().is_empty());
-            if let Some(actions) = list_actions.as_mut() {
-                Divider::horizontal().show(ui);
-                acted = (actions.0)(ui, body);
-            }
-            (shown.events, (lead, wheeled))
-        });
-        let (events, state) = events.unzip();
-        // A list that did not show this pass has no query to hide the entry.
-        let (lead, wheeled) = state.unwrap_or_else(|| (None, notches.and_then(|notches| wheel_target(&stops, held, notches, |_| true))));
+                },
+                popup_op: &mut |more_id| match more_id {
+                    Some(id) => {
+                        Popup::toggle(id, cx);
+                        false
+                    }
+                    None => Popup::opening(popup, cx),
+                },
+                header_menu: self.header_menu.as_mut(),
+                list_actions: self.list_actions.as_mut(),
+            },
+        );
+        let SelectDropdownOut { lead_moved, picked, lead, wheeled, hovered, acted } = dropdown;
         if acted {
             popup.close(cx);
         }
@@ -794,17 +739,8 @@ impl<T: Value + 'static> Component for Select<'_, T> {
         {
             cx.propose(value.clone());
         }
-        let mut picked = None;
-        for event in events.into_iter().flatten() {
-            match event {
-                CollectionEvent::LeadMoved { key, by, .. } if wheeled.is_none() && (by == LeadSource::Keys || self.preview) => {
-                    if let Some(value) = entries.get(key).and_then(Entry::value).filter(|value| cx.value() != Some(*value)) {
-                        cx.propose(value.clone());
-                    }
-                }
-                CollectionEvent::Activate(at) => picked = Some(at),
-                _ => {}
-            }
+        if let Some(value) = lead_moved.and_then(|at| entries.get(at)).and_then(Entry::value).filter(|value| cx.value() != Some(*value)) {
+            cx.propose(value.clone());
         }
         let hover = hovered
             .filter(|_| picked.is_none() && !acted && ui.closing(popup).is_none() && popup.is_open(cx))
@@ -854,4 +790,198 @@ impl<T: Value + 'static> Component for Select<'_, T> {
     fn finish(self, cx: Cx<'_, Self>) -> EditResponse<T> {
         cx.edit_response()
     }
+}
+
+/// Non-generic accessibility data extracted from [`Select`] so [`apply_select_access`] compiles once.
+struct SelectAccessData<'a> {
+    stops: &'a [usize],
+    held: Option<usize>,
+    held_label: Option<&'a Label>,
+    unheld: Option<&'a Label>,
+    has_value: bool,
+    described: Option<Option<&'a Label>>,
+    resolved_description: Option<&'a str>,
+    has_tooltip: bool,
+    named: Option<&'a Label>,
+}
+
+/// Non-generic body of [`Select::access`], compiled once across all `Select<T>`.
+#[inline(never)]
+fn apply_select_access(access: &mut Access, data: SelectAccessData<'_>) {
+    let range = 0.0..=data.stops.len().saturating_sub(1) as f64;
+    let numeric = match (data.held, data.held.and_then(|held| data.stops.iter().position(|&stop| stop == held))) {
+        (_, Some(at)) => Numeric::new(at as f64, range).text(data.held_label.map_or("", Label::as_str)),
+        (Some(_), None) => Numeric::empty(range).text(data.held_label.map_or("", Label::as_str)),
+        (None, None) => match data.unheld {
+            Some(text) => Numeric::empty(range).text(text.as_str()),
+            None => Numeric::empty(range),
+        },
+    };
+    let unlisted = data.unheld.filter(|_| data.has_value);
+    // A select with a tooltip keeps it as its description, as every control does; one without describes its value.
+    // `described_by` decides that for the value shown after this pass's input, in place of the tooltip given before it.
+    let tipped = match data.described {
+        Some(Some(tip)) => {
+            if data.resolved_description.is_none() {
+                access.description(tip.as_str().to_owned());
+            }
+            true
+        }
+        Some(None) => {
+            // No text for this value: the hover tooltip given for the value before the pass does not describe it.
+            access.untipped();
+            false
+        }
+        None => data.has_tooltip,
+    };
+    if !tipped && let Some(text) = data.held_label.or(unlisted) {
+        let value = text.as_str();
+        let description = data.resolved_description.map_or_else(|| value.to_owned(), |description| format!("{description}. {value}"));
+        access.description(description);
+    }
+    access.numeric(numeric.step(1.0));
+    if let Some(named) = data.named {
+        // The name stands in for an enclosing field label too, which then describes the node.
+        access.name(Name::Text(named.as_str().to_owned())).keeps_name();
+    }
+}
+
+/// Non-generic configuration for [`show_select_dropdown`].
+struct SelectDropdownConfig<'a> {
+    popup: PopupHandle,
+    list: egui::Id,
+    name: &'a Label,
+    words: &'a PickerWords,
+    env: crate::runtime::env::EnvView<'a>,
+    labels: &'a [Label],
+    stops: &'a [usize],
+    held: Option<usize>,
+    notches: Option<(usize, bool)>,
+    searchable: bool,
+    search_label: Option<&'a Label>,
+    no_matches: Option<&'a Label>,
+    lists_every_option: bool,
+    list_width: Option<f32>,
+    reports_hover: bool,
+    preview: bool,
+}
+
+/// Output returned by [`show_select_dropdown`].
+struct SelectDropdownOut {
+    lead_moved: Option<usize>,
+    picked: Option<usize>,
+    lead: Option<usize>,
+    wheeled: Option<usize>,
+    hovered: Option<usize>,
+    acted: bool,
+}
+
+/// Type-erased callbacks passed into [`show_select_dropdown`].
+struct SelectDropdownCallbacks<'c, 'r, 'h> {
+    kept: &'c dyn Fn(usize) -> bool,
+    row_builder: &'c mut dyn FnMut(usize) -> ListRow<'r>,
+    /// `Some(id)` toggles a child popup; `None` queries whether `cfg.popup` opened this pass.
+    popup_op: &'c mut dyn FnMut(Option<egui::Id>) -> bool,
+    header_menu: Option<&'c mut HeaderMenu<'h>>,
+    list_actions: Option<&'c mut ListActions<'h>>,
+}
+
+/// Non-generic dropdown body of [`Select::overlay`], compiled once across all `Select<T>`.
+#[inline(never)]
+fn show_select_dropdown<'r>(
+    ui: &mut OverlayUi<'_>,
+    cfg: &SelectDropdownConfig<'_>,
+    source: &ErasedEntryRows<'_>,
+    cb: SelectDropdownCallbacks<'_, 'r, '_>,
+) -> SelectDropdownOut {
+    let SelectDropdownCallbacks { kept, row_builder, popup_op, mut header_menu, mut list_actions } = cb;
+    let wide = cfg.list_width.is_some();
+    let mut acted = false;
+    let mut hovered = None;
+    let overlay = Overlay::dropdown().list(cfg.list);
+    // The list as tall as its options within the screen, not the dropdown's share of the window.
+    let overlay = if cfg.lists_every_option { overlay.fit(crate::contract::overlay::OverlayFit::Content) } else { overlay };
+    let overlay = match cfg.list_width {
+        Some(width) if width.is_finite() && width > 0.0 => overlay.min_width(MinWidth::Points(width)),
+        _ => overlay,
+    };
+    let events = ui.show(cfg.popup, overlay, |ui, body| {
+        let mut query = String::new();
+        if cfg.searchable || header_menu.is_some() {
+            let row = if wide { Row::new().fill_width() } else { Row::new() };
+            let _ = row.show(ui, |ui, _| {
+                if cfg.searchable {
+                    let opening = popup_op(None);
+                    query = search::show_named_erased(ui, body, cfg.words, opening, cfg.name, (cfg.search_label, wide), cfg.list);
+                }
+                if let Some(rows) = header_menu.as_mut() {
+                    let more = IconButton::new(IconId::new(HEADER_MENU_ICON)).popup(PopupKind::Menu).label(cfg.words.header_menu.clone()).show(ui);
+                    // The toggle claims the button's activation, so the list it sits in stays open under the menu.
+                    if crate::contract::clicked(&more) {
+                        popup_op(Some(more.id));
+                    }
+                    Menu::new(cfg.words.header_menu.clone()).opened_by(&more, Trigger::Manual).show(ui, |ui, menu| (rows.0)(ui, menu));
+                }
+            });
+        }
+        // A query that matches none of the searched options says so above the kept ones.
+        let folder = cfg.env.folder();
+        let matcher = craft_i18n::matcher::Matcher::new(&folder, query.trim());
+        let none_match = !matcher.is_empty()
+            && !(0..cfg.labels.len())
+                .filter(|&at| !craft_behavior::DisplayOrder::is_section(source, at) && !kept(at))
+                .any(|at| matcher.score(cfg.labels[at].as_str()).is_some());
+        if let (true, Some(text)) = (none_match, cfg.no_matches) {
+            Text::new(text.clone()).shade(Shade::Muted).show(ui);
+        }
+        let selection = cfg.held.filter(|_| query.trim().is_empty()).map_or_else(Selection::default, Selection::single);
+        // While a query narrows the list the lead starts nowhere, so Down lands on the first match and Enter picks it.
+        let lead = if query.trim().is_empty() { LeadOnOpen::First } else { LeadOnOpen::Selected };
+        let options =
+            List::options(cfg.name.clone()).id(cfg.list).empty(cfg.words.no_matches.clone()).selection(Bind::given(selection)).lead_on_open(lead);
+        // Under command rows as wide as the list's widest row, each option spans the list too, its pick filling
+        // the row (a workspace menu's longest command is wider than its names).
+        let options = if list_actions.is_some() { options.sizing(Sizing::FillWidth) } else { options };
+        // The wheel steps over the entries the search query leaves shown, so each notch reaches a row to lead with.
+        let wheeled = cfg.notches.and_then(|notches| {
+            wheel_target(cfg.stops, cfg.held, notches, |at| query.trim().is_empty() || kept(at) || matcher.score(cfg.labels[at].as_str()).is_some())
+        });
+        // The reveal is a one-shot request: made on the opening pass and on a wheel step only, it does not fight
+        // the keys after; the wheel's entry leads, so Enter picks it, also on the pass that opens the list.
+        let options = match wheeled.or(cfg.held.filter(|_| popup_op(None))) {
+            Some(at) => options.reveal(at),
+            None => options,
+        };
+        let shown = options
+            // A kept option matches any query by carrying the query among its texts.
+            .filter(&query, |at| {
+                if kept(*at) { vec![cfg.labels[*at].clone(), Label::from(query.trim().to_owned())] } else { vec![cfg.labels[*at].clone()] }
+            })
+            .show_items(ui, source, &mut |at, _| row_builder(*at));
+        if cfg.reports_hover {
+            hovered = shown.shown.iter().find(|row| row.hovered).map(|row| row.key);
+        }
+        // Where the lead ends the pass, as a row of the unnarrowed list: an entry.
+        let lead = lead_position(ui.ctx(), shown.response.id).filter(|_| query.trim().is_empty());
+        if let Some(actions) = list_actions.as_mut() {
+            Divider::horizontal().show(ui);
+            acted = (actions.0)(ui, body);
+        }
+        (shown.events, (lead, wheeled))
+    });
+    let (events, state) = events.unzip();
+    // A list that did not show this pass has no query to hide the entry.
+    let (lead, wheeled) = state.unwrap_or_else(|| (None, cfg.notches.and_then(|notches| wheel_target(cfg.stops, cfg.held, notches, |_| true))));
+    let mut lead_moved = None;
+    let mut picked = None;
+    for event in events.into_iter().flatten() {
+        match event {
+            CollectionEvent::LeadMoved { key, by, .. } if wheeled.is_none() && (by == LeadSource::Keys || cfg.preview) => {
+                lead_moved = Some(key);
+            }
+            CollectionEvent::Activate(at) => picked = Some(at),
+            _ => {}
+        }
+    }
+    SelectDropdownOut { lead_moved, picked, lead, wheeled, hovered, acted }
 }

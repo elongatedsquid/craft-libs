@@ -3,7 +3,9 @@
 use super::dress::{RowDress, SelectPicture};
 use crate::contract::{Entry, Props as _, TooltipSpec};
 use crate::list::{ChosenOption, HueTarget, ListRow, ThumbAspect, ThumbSize};
+use crate::primitives::IconSpec;
 use crate::runtime::env::Label;
+use crate::style::Hue;
 use craft_behavior::{DisplayOrder, ItemSource};
 use std::borrow::Cow;
 
@@ -50,6 +52,99 @@ pub(super) struct EntryRows<'e, 'l, T> {
     heading: PickListHeading,
 }
 
+/// Non-generic row metadata extracted from an [`Entry<T>`] so [`build_entry_row`] compiles once.
+struct EntryRowMeta<'a> {
+    label: &'a Label,
+    enabled: bool,
+    checked: Option<bool>,
+    key_text: Option<&'a str>,
+    hue: Option<Hue>,
+    icon: Option<&'a IconSpec<'static>>,
+    shortcut: Option<&'a (Label, Label)>,
+    why_disabled: Option<&'a Label>,
+    description: Option<&'a Label>,
+}
+
+/// Non-generic builder for the common parts of a picker entry row, shared across all `EntryRows<T>`.
+#[inline(never)]
+fn build_entry_row<'r>(meta: EntryRowMeta<'_>) -> ListRow<'r> {
+    let row = ListRow::new(meta.label.clone()).option().enabled(meta.enabled);
+    let row = match meta.checked {
+        Some(checked) => row.check(checked),
+        None => row,
+    };
+    // The collection's member node puts the picker's key before the entry key.
+    let row = match meta.key_text {
+        Some(key) => row.automation_key(key),
+        None => row,
+    };
+    let row = match meta.hue {
+        Some(hue) => row.hue(hue, HueTarget::Label),
+        None => row,
+    };
+    let row = match meta.icon {
+        Some(icon) => row.icon(icon.clone()),
+        None => row,
+    };
+    // The shortcut reads after the label in the name: the trailing text alone has no node.
+    let row = match meta.shortcut {
+        Some((shown, spoken)) => row.trailing(shown.clone()).accessible_name(format!("{}, {}", meta.label.as_str(), spoken.as_str())),
+        None => row,
+    };
+    match (meta.why_disabled, meta.description) {
+        (Some(reason), _) => row.description(reason.as_str()).tooltip(TooltipSpec::new(reason.clone()).disabled_text(reason.clone())),
+        (None, Some(text)) if meta.enabled => row.description(text.as_str()).tooltip(TooltipSpec::new(text.clone())),
+        _ => row,
+    }
+}
+
+/// Per-entry item/enabled flags for [`ErasedEntryRows`].
+#[derive(Clone, Copy)]
+pub(super) struct EntryFlags {
+    pub(super) is_item: bool,
+    pub(super) enabled: bool,
+}
+
+/// Non-generic [`ItemSource<usize>`] over picker entries so `List::show_items` compiles once for all `Select<T>`.
+pub(super) struct ErasedEntryRows<'a> {
+    flags: &'a [EntryFlags],
+    labels: &'a [Label],
+}
+
+impl<'a> ErasedEntryRows<'a> {
+    pub(super) fn new(flags: &'a [EntryFlags], labels: &'a [Label]) -> Self {
+        ErasedEntryRows { flags, labels }
+    }
+}
+
+impl DisplayOrder<usize> for ErasedEntryRows<'_> {
+    fn len(&self) -> usize {
+        self.flags.len()
+    }
+
+    fn key(&self, at: usize) -> usize {
+        at
+    }
+
+    fn index_of(&self, key: &usize) -> Option<usize> {
+        (*key < self.flags.len()).then_some(*key)
+    }
+
+    fn is_section(&self, at: usize) -> bool {
+        !self.flags[at].is_item
+    }
+
+    fn enabled(&self, at: usize) -> bool {
+        self.flags[at].enabled
+    }
+
+    fn text(&self, at: usize) -> Option<Cow<'_, str>> {
+        self.flags[at].is_item.then(|| Cow::Borrowed(self.labels[at].as_str()))
+    }
+}
+
+impl ItemSource<usize> for ErasedEntryRows<'_> {}
+
 impl<'e, 'l, T> EntryRows<'e, 'l, T> {
     pub(super) fn new(
         entries: &'e [Entry<T>],
@@ -80,37 +175,23 @@ impl<'e, 'l, T> EntryRows<'e, 'l, T> {
         let Some(value) = entry.value() else {
             return if entry.is_heading() { self.heading.row(self.labels[at].clone()) } else { ListRow::separator() };
         };
-        let row = ListRow::new(self.labels[at].clone()).option().enabled(entry.is_enabled());
-        let row = if self.marked { row.check(chosen == Some(at)) } else { row };
-        // The collection's member node puts the picker's key before the entry key.
-        let row = match entry.key_text() {
-            Some(key) => row.automation_key(key),
-            None => row,
-        };
-        let row = match entry.hue_of() {
-            Some(hue) => row.hue(hue, HueTarget::Label),
-            None => row,
-        };
-        let row = match entry.icon_spec() {
-            Some(icon) => row.icon(icon.clone()),
-            None => row,
-        };
+        let row = build_entry_row(EntryRowMeta {
+            label: &self.labels[at],
+            enabled: entry.is_enabled(),
+            checked: self.marked.then_some(chosen == Some(at)),
+            key_text: entry.key_text(),
+            hue: entry.hue_of(),
+            icon: entry.icon_spec(),
+            shortcut: self.shortcuts.get(at).and_then(Option::as_ref),
+            why_disabled: entry.why_disabled(),
+            description: entry.description_text(),
+        });
         let row = match picture {
             Some((picture, aspect)) => {
                 let picture = picture.clone();
                 row.thumb_aspect(ThumbSize::Small, aspect, move |cx, rect| picture.paint(value, cx, rect))
             }
             None => row,
-        };
-        // The shortcut reads after the label in the name: the trailing text alone has no node.
-        let row = match self.shortcuts.get(at).and_then(Option::as_ref) {
-            Some((shown, spoken)) => row.trailing(shown.clone()).accessible_name(format!("{}, {}", self.labels[at].as_str(), spoken.as_str())),
-            None => row,
-        };
-        let row = match (entry.why_disabled(), entry.description_text()) {
-            (Some(reason), _) => row.description(reason.as_str()).tooltip(TooltipSpec::new(reason.clone()).disabled_text(reason.clone())),
-            (None, Some(text)) if entry.is_enabled() => row.description(text.as_str()).tooltip(TooltipSpec::new(text.clone())),
-            _ => row,
         };
         match dress {
             Some(dress) => dress.apply(value, row),
