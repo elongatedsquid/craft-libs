@@ -958,7 +958,7 @@ impl<C: Collection> ShapeHooks<C> for ItemsHooks<'_, '_, C> {
             comp.empty(&mut empty_ui, &mut bcx);
             Env::restore(&ctx, installed);
         }
-        self.header.paint_grips(ui, cx, env, rtl);
+        self.header.paint_grips(ui, cx.core, env, rtl);
         let frame = RowsFrame {
             rect,
             content: self.content,

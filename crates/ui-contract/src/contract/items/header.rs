@@ -585,7 +585,7 @@ impl Header {
 
     /// Step 14 with the header row off, after the rows: each resize grip's line, the rows' separator at rest and the
     /// accent under the pointer and while dragged, or the focus line while the keyboard resizes the column.
-    pub(super) fn paint_grips<C: Collection>(&self, ui: &Ui, cx: &Cx<'_, C>, env: &Env, rtl: bool) {
+    pub(super) fn paint_grips(&self, ui: &Ui, core: &CxCore<'_>, env: &Env, rtl: bool) {
         if !self.headless {
             return;
         }
@@ -596,7 +596,7 @@ impl Header {
             let (color, width) = if self.memory.resizing.as_ref() == Some(&spec.key) {
                 (look.focus, look.focus_width)
             } else {
-                let state = cx.core.part_state(GRIP.at(cell.hash));
+                let state = core.part_state(GRIP.at(cell.hash));
                 (state.resolve(&look.line), state.resolve(&look.width))
             };
             let x = if rtl { cell.rect.left() + width / 2.0 } else { cell.rect.right() - width / 2.0 };
@@ -962,17 +962,29 @@ impl Header {
     /// A hosted column's cell shows the collection's component (`Collection::header_cell`) in the part of the cell the
     /// remove control leaves, in the header's roving group. The cell's label component shows it from its own paint,
     /// where the `PaintUi` the hosting needs exists.
+    /// Step 14: the header cells as [`HeaderText`] components, with any hosted header cells painted through `comp`.
     pub(super) fn paint<C: Collection>(&self, ui: &mut Ui, cx: &Cx<'_, C>, comp: &mut C, env: &Env, id: Id, rtl: bool) {
-        // With the header row off there are no labels; the grips paint after the rows (`paint_grips`).
         if self.headless {
             return;
         }
+        let style = cx.style;
+        let leads: Vec<f32> = self.cells.iter().map(|cell| comp.header_lead(&self.specs[cell.spec].key, style).max(0.0)).collect();
+        let columns: Vec<ColumnKey> = comp.items().columns.iter().map(|held| held.key.clone()).collect();
+        self.paint_erased(ui, cx.core, HeaderPaintTarget { env, id, rtl, columns: &columns, leads: &leads }, &mut |paint_ui, key, slot, body| {
+            comp.header_cell(paint_ui, key, slot, body)
+        });
+    }
+
+    /// Non-generic body of [`paint`], compiled once across all `Collection` types.
+    #[inline(never)]
+    fn paint_erased(&self, ui: &mut Ui, core: &CxCore<'_>, target: HeaderPaintTarget<'_>, paint_cell: &mut PaintHeaderCell<'_>) {
+        let HeaderPaintTarget { env, id, rtl, columns, leads } = target;
         let ctx = ui.ctx().clone();
-        let group = crate::contract::steps::parts_group(&ctx, id, env.roving.filter(|_| cx.core.roving_member));
-        for cell in &self.cells {
+        let group = crate::contract::steps::parts_group(&ctx, id, env.roving.filter(|_| core.roving_member));
+        for (cell, &lead) in self.cells.iter().zip(leads) {
             let spec = &self.specs[cell.spec];
             let hosted = self.hosted.contains(&spec.key);
-            let text = cx.core.env.resolve(&spec.header).as_str().to_owned();
+            let text = core.env.resolve(&spec.header).as_str().to_owned();
             let sort = self.sort_of(&spec.key);
             let builder = UiBuilder::new().max_rect(cell.rect).layout(child::column_layout(rtl)).scope_id(sub(id, ("header_cell", cell.hash)));
             let mut cell_ui = alloc::child(ui, builder);
@@ -988,22 +1000,22 @@ impl Header {
             );
             let edge = spec
                 .resizable
-                .then(|| HeaderEdge { state: cx.core.part_state(GRIP.at(cell.hash)), keyed: self.memory.resizing.as_ref() == Some(&spec.key) });
+                .then(|| HeaderEdge { state: core.part_state(GRIP.at(cell.hash)), keyed: self.memory.resizing.as_ref() == Some(&spec.key) });
             let mut label = HeaderText::new(Label::from(text), self.inset, sort).id(sub(id, ("header_text", cell.hash)));
             label.header_icon = spec.header_icon.clone();
-            label.lead = comp.header_lead(&spec.key, cx.style).max(0.0);
+            label.lead = lead;
             label.edge = edge;
             label.align = spec.align;
             label.remove = cell.remove.zip(spec.remove.as_ref()).map(|(rect, remove)| RemoveMark { rect, enabled: remove.enabled });
-            if hosted && let Some(declared) = comp.items().columns.iter().position(|held| held.key == spec.key) {
+            if hosted && let Some(declared) = columns.iter().position(|held| *held == spec.key) {
                 let body = match cell.remove {
                     Some(remove) if rtl => Rect::from_min_max(Pos2::new(remove.max.x, cell.rect.min.y), cell.rect.max),
                     Some(remove) => Rect::from_min_max(cell.rect.min, Pos2::new(remove.min.x, cell.rect.max.y)),
                     None => cell.rect,
                 };
                 let column = spec.key.clone();
-                let comp = &mut *comp;
-                let field: HeaderField<'_> = Box::new(move |ui: &mut PaintUi<'_>| comp.header_cell(ui, &column, ("header", declared), body));
+                let paint_cell = &mut *paint_cell;
+                let field: HeaderField<'_> = Box::new(move |ui: &mut PaintUi<'_>| paint_cell(ui, &column, ("header", declared), body));
                 label.field = Some(field);
             }
             label.show_at(&mut cell_ui, cell.rect);
@@ -1149,6 +1161,16 @@ struct HeaderTextStyle {
 }
 
 /// The resize grip at a column's end edge, as the header cell paints it.
+type PaintHeaderCell<'a> = dyn FnMut(&mut PaintUi<'_>, &ColumnKey, (&'static str, usize), Rect) + 'a;
+
+struct HeaderPaintTarget<'a> {
+    env: &'a Env,
+    id: Id,
+    rtl: bool,
+    columns: &'a [ColumnKey],
+    leads: &'a [f32],
+}
+
 #[derive(Clone, Copy)]
 struct HeaderEdge {
     /// The grip part's state: its line shows under the pointer and while dragged.
