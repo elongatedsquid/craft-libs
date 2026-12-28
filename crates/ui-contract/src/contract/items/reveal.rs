@@ -6,6 +6,7 @@ use crate::contract::Collection;
 use crate::runtime::env::{Env, EnvView};
 use crate::runtime::lazy;
 use crate::runtime::memory::MemoryStage;
+use crate::runtime::moment::Moment;
 use craft_behavior::{ItemLayout, Proposal, ScrollPos};
 use egui::{Id, Rect, Ui, Vec2};
 use std::sync::Arc;
@@ -21,7 +22,11 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
             }
             self.lead.key = Some(key);
             self.lead.at = at;
+            let queued = self.page_reveal.take();
             self.reveal_with(layout, at);
+            // The app asks as it shows the collection, not with the pass's input. A row that is not shown leaves the
+            // reveal the input queued as it was.
+            self.page_reveal = self.page_reveal.map(|(at, _)| (at, Moment::now())).or(queued);
         }
     }
 
@@ -39,7 +44,7 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
                 self.revealing = Some(Revealing::Row(at));
             }
         } else {
-            self.page_reveal = Some(at);
+            self.page_reveal = Some((at, self.input_at));
         }
     }
 
@@ -72,12 +77,13 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
             // The rows measured ahead: those up to the revealed row, or every row in view above the body.
             let last = match target {
                 Revealing::Row(at) => {
-                    self.aim_reveal(layout, at, view.height());
+                    let center = comp.center_reveal() && comp.reveal().is_some_and(|key| *key == self.source.key(at));
+                    self.aim_reveal(layout, at, view.height(), center);
                     Some(at)
                 }
-                Revealing::Tail(top, bottom) => {
+                Revealing::Tail(span) => {
                     let start = self.tail_top(comp, &ctx, id, layout);
-                    self.aim_span(start + top, start + bottom, view.height());
+                    self.aim_span(start + span.top, start + span.bottom, view.height());
                     None
                 }
             };
@@ -141,11 +147,13 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
         }
     }
 
-    /// Moves the offset so that row `at` shows wholly in a view `view` high, from the nearer edge, by the layout's
-    /// extents.
-    fn aim_reveal(&mut self, layout: &C::ItemLayout, at: usize, view: f32) {
+    /// Moves the offset so that row `at` shows wholly in a view `view` high, centred if requested, otherwise from the nearer edge.
+    fn aim_reveal(&mut self, layout: &C::ItemLayout, at: usize, view: f32, center: bool) {
         let rect = layout.rect(at, ScrollPos { x: 0.0, y: self.offset });
-        if rect.min.y < 0.0 {
+        if center && rect.height() <= view {
+            self.offset += f64::from(rect.center().y - view * 0.5);
+            self.follows_end = false;
+        } else if rect.min.y < 0.0 {
             self.offset += f64::from(rect.min.y);
             self.follows_end = false;
         } else if rect.max.y > view {
