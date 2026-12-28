@@ -3385,7 +3385,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         }
         // The double arrow of a flyout's group: `body` is the flyout's, and its column takes the close as it takes
         // Escape's, so no layout action is made.
-        if output.collapse {
+        if output.collapse && look.flyout.is_some() {
             body.request_close_as(CloseReason::Activated);
             self.flyout_collapsed = true;
         }
